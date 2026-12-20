@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Student Dashboard{% endblock %}
+{% block page_title %}Student Dashboard{% endblock %}
+{% block page_subtitle %}
+<p class="text-muted small mb-0">
+    {{ current_user.full_name }}
+    {% if current_user.student_roll_no %}&bull; {{ current_user.student_roll_no }}{% endif %}
+    &bull; <a href="{{ url_for('student.profile') }}" class="text-decoration-none">View Profile</a>
+    &bull; <a href="{{ url_for('auth.change_password') }}" class="text-decoration-none">Change Password</a>
+</p>
+{% endblock %}
+
+{% block content %}
+<!-- Face Enrollment Banner if pending -->
+{% if not current_user.has_face_enrolled %}
+<div class="alert alert-warning border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div class="d-flex align-items-center gap-3">
+        <i class="bi bi-camera-video-fill fs-3 text-warning"></i>
+        <div>
+            <div class="fw-bold">Face Enrollment Required</div>
+            <div class="small">Complete one-time face enrollment before marking classroom attendance.</div>
+        </div>
+    </div>
+    <a href="{{ url_for('student.enroll_face') }}" class="btn btn-warning btn-sm fw-semibold">
+        <i class="bi bi-person-bounding-box me-1"></i>Enroll Face Now
+    </a>
+</div>
+{% endif %}
+
+<!-- KPI Row -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Face Profile</div>
+                <div class="stat-value fs-5 mt-1">
+                    {% if current_user.has_face_enrolled %}
+                        <span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Enrolled</span>
+                    {% else %}
+                        <span class="text-warning"><i class="bi bi-exclamation-circle-fill me-1"></i>Not Enrolled</span>
+                    {% endif %}
+                </div>
+                <div class="small text-muted mt-1">
+                    <a href="{{ url_for('student.enroll_face') }}" class="text-decoration-none">
+                        {% if current_user.has_face_enrolled %}Update profile{% else %}Complete setup{% endif %} &rarr;
+                    </a>
+                </div>
+            </div>
+            <span class="stat-icon {% if current_user.has_face_enrolled %}emerald{% else %}amber{% endif %}"><i class="bi bi-person-bounding-box"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Enrolled Courses</div>
+                <div class="stat-value">{{ course_summary|length }}</div>
+                <div class="small text-muted mt-1">Current semester</div>
+            </div>
+            <span class="stat-icon indigo"><i class="bi bi-journal-bookmark-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Overall Attendance</div>
+                <div class="stat-value">{{ overall_pct }}%</div>
+                <div class="small text-muted mt-1">{{ total_present }} of {{ total_sessions }} sessions</div>
+            </div>
+            <span class="stat-icon sky"><i class="bi bi-graph-up-arrow"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Open Sessions Now</div>
+                <div class="stat-value">{{ active_sessions|length }}</div>
+                <div class="small text-muted mt-1">
+                    <a href="{{ url_for('student.mark_attendance') }}" class="text-decoration-none fw-semibold">Mark attendance &rarr;</a>
+                </div>
+            </div>
+            <span class="stat-icon violet"><i class="bi bi-qr-code-scan"></i></span>
+        </div>
+    </div>
+</div>
+
+<!-- Active Sessions Ready for Check-in -->
+{% if active_sessions %}
+<div class="card-clean p-3 mb-4 border-primary border-opacity-25">
+    <h2 class="h6 fw-bold mb-3 text-primary"><i class="bi bi-broadcast me-2"></i>Active Attendance Sessions Right Now</h2>
+    <div class="row g-3">
+        {% for item in active_sessions %}
+        <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light border d-flex justify-content-between align-items-center gap-2">
+                <div>
+                    <span class="badge badge-soft-info">{{ item.session.course.course_code }}</span>
+                    <div class="fw-semibold mt-1">{{ item.session.title }}</div>
+                    <div class="small text-muted">Expires {{ item.session.expires_at|pkt_time }}</div>
+                </div>
+                {% if item.already_marked %}
+                    <span class="badge rounded-pill badge-soft-success px-3 py-2"><i class="bi bi-check2 me-1"></i>Marked</span>
+                {% else %}
+                    <a href="{{ url_for('student.mark_attendance') }}" class="btn btn-primary btn-sm">Check In</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <!-- Enrolled Courses & Percentages -->
+    <div class="col-lg-6">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-check text-primary me-2"></i>Course Attendance Summary</h2>
+            </div>
+            <div class="p-3">
+                {% for item in course_summary %}
+                <div class="mb-3 pb-3 {% if not loop.last %}border-bottom{% endif %}">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <div>
+                            <span class="badge badge-soft-info me-1">{{ item.course.course_code }}</span>
+                            <span class="fw-semibold">{{ item.course.course_name }}</span>
+                        </div>
+                        <span class="fw-bold {% if item.percentage >= 75 %}text-success{% else %}text-danger{% endif %}">{{ item.percentage }}%</span>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div
+                            class="progress-bar {% if item.percentage >= 75 %}bg-success{% else %}bg-danger{% endif %}"
+                            data-progress="{{ item.percentage }}"
+                        ></div>
+                    </div>
+                    <div class="small text-muted mt-1">{{ item.present_count }} / {{ item.total_sessions }} sessions attended</div>
+                </div>
+                {% else %}
+                <div class="text-center text-muted py-4 small">You are not enrolled in any courses yet.</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Attendance History -->
+    <div class="col-lg-6">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-calendar2-check text-success me-2"></i>Recent Attendance History</h2>
+                <a href="{{ url_for('student.my_attendance') }}" class="small fw-semibold text-decoration-none">View all &rarr;</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Course</th>
+                            <th>Date (PKT)</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in recent_records %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ r.session.course.course_code }}</div>
+                                <div class="small text-muted">{{ r.session.title }}</div>
+                            </td>
+                            <td class="small text-muted">{{ r.marked_at|pkt_short }}</td>
+                            <td><span class="badge rounded-pill badge-soft-success text-capitalize">{{ r.status }}</span></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="text-center text-muted py-4">No attendance records yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

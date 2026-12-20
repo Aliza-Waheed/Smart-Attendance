@@ -1,0 +1,9 @@
+{
+    "python.defaultInterpreterPath": "${workspaceFolder}\\smart_attendance\\venv\\Scripts\\python.exe",
+    "python.analysis.extraPaths": [
+        "./smart_attendance"
+    ],
+    "python.autoComplete.extraPaths": [
+        "./smart_attendance"
+    ]
+}

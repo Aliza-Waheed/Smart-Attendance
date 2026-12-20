@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}My Attendance{% endblock %}
+{% block page_title %}My Attendance History{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Personal attendance breakdown and timestamped records</p>{% endblock %}
+
+{% block content %}
+<!-- Overall Summary -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Overall Attendance Rate</div>
+                <div class="stat-value {% if overall_pct >= 75 %}text-success{% else %}text-danger{% endif %}">{{ overall_pct }}%</div>
+                <div class="small text-muted mt-1">{{ total_present }} present out of {{ total_sessions }} total sessions</div>
+            </div>
+            <span class="stat-icon indigo"><i class="bi bi-pie-chart-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card-clean p-3 h-100 d-flex align-items-center">
+            <form method="get" class="row g-2 align-items-end w-100">
+                <div class="col-sm-4">
+                    <label class="form-label small fw-semibold mb-1">Course</label>
+                    <select name="course_id" class="form-select form-select-sm">
+                        <option value="">All My Courses</option>
+                        {% for item in course_summary %}
+                            <option value="{{ item.course.id }}" {% if filters.course_id == item.course.id %}selected{% endif %}>
+                                {{ item.course.course_code }} — {{ item.course.course_name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-3">
+                    <label class="form-label small fw-semibold mb-1">From</label>
+                    <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-sm-3">
+                    <label class="form-label small fw-semibold mb-1">To</label>
+                    <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-sm-2 d-flex gap-1">
+                    <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Filter</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Records Table -->
+<div class="card-clean">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <span class="small fw-semibold">Recorded Check-ins: <span class="badge badge-soft-info ms-1">{{ records|length }}</span></span>
+        <a
+            href="{{ url_for('student.export_my_attendance_csv', course_id=filters.course_id or '', date_from=filters.date_from, date_to=filters.date_to) }}"
+            class="btn btn-success btn-sm"
+        >
+            <i class="bi bi-download me-1"></i>Download My CSV
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Timestamp (PKT)</th>
+                    <th>Course</th>
+                    <th>Session</th>
+                    <th>Status</th>
+                    <th>Distance</th>
+                    <th>Verification Summary</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in records %}
+                <tr>
+                    <td class="small text-nowrap">{{ r.marked_at|pkt_datetime }}</td>
+                    <td>
+                        <span class="badge badge-soft-info">{{ r.session.course.course_code }}</span>
+                        <div class="small text-muted">{{ r.session.course.course_name }}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ r.session.title }}</div>
+                        <div class="small text-muted"><code>{{ r.session.session_code }}</code></div>
+                    </td>
+                    <td><span class="badge rounded-pill badge-soft-success text-capitalize">{{ r.status }}</span></td>
+                    <td class="small text-nowrap font-monospace">{% if r.distance_meters is not none %}{{ "%.1f"|format(r.distance_meters) }}m{% else %}—{% endif %}</td>
+                    <td class="small text-muted">{{ r.verification_result }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">No attendance records found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

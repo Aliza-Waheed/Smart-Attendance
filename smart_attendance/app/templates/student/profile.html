@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Student Profile{% endblock %}
+{% block page_title %}My Profile{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">View your academic profile, enrolled courses, and biometric enrollment status</p>{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Left Column: Personal & Academic Details -->
+    <div class="col-lg-5">
+        <div class="card-clean p-4 mb-4">
+            <div class="d-flex align-items-center gap-3 mb-4">
+                <div class="user-avatar" style="width: 56px; height: 56px; font-size: 1.4rem;">
+                    {{ student.full_name[:1]|upper }}
+                </div>
+                <div>
+                    <h2 class="h5 fw-bold mb-1">{{ student.full_name }}</h2>
+                    <span class="badge rounded-pill badge-soft-info">{{ student.student_roll_no or 'No Roll No' }}</span>
+                    <span class="badge rounded-pill {% if student.status == 'active' %}badge-soft-success{% else %}badge-soft-danger{% endif %} text-capitalize ms-1">{{ student.status }}</span>
+                </div>
+            </div>
+
+            <dl class="row small mb-0">
+                <dt class="col-sm-5 text-muted fw-semibold mb-2">Full Name</dt>
+                <dd class="col-sm-7 fw-medium mb-2">{{ student.full_name }}</dd>
+
+                <dt class="col-sm-5 text-muted fw-semibold mb-2">Roll Number</dt>
+                <dd class="col-sm-7 font-monospace fw-semibold mb-2">{{ student.student_roll_no or '—' }}</dd>
+
+                <dt class="col-sm-5 text-muted fw-semibold mb-2">Email Address</dt>
+                <dd class="col-sm-7 mb-2">{{ student.email }}</dd>
+
+                <dt class="col-sm-5 text-muted fw-semibold mb-2">Department</dt>
+                <dd class="col-sm-7 mb-2">{{ student.department or 'Computer Science' }}</dd>
+
+                <dt class="col-sm-5 text-muted fw-semibold mb-0">Account Created</dt>
+                <dd class="col-sm-7 text-muted mb-0">{{ student.created_at|pkt_short }}</dd>
+            </dl>
+
+            <hr class="my-3">
+
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ url_for('auth.change_password') }}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-key-fill me-1"></i>Change Password
+                </a>
+                <a href="{{ url_for('student.dashboard') }}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+                </a>
+            </div>
+        </div>
+
+        <!-- Face Enrollment Status -->
+        <div class="card-clean p-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3 class="h6 fw-bold mb-0"><i class="bi bi-person-bounding-box text-primary me-2"></i>Face Enrollment Status</h3>
+                {% if student.has_face_enrolled %}
+                    <span class="badge rounded-pill badge-soft-success"><i class="bi bi-check-circle-fill me-1"></i>Enrolled</span>
+                {% else %}
+                    <span class="badge rounded-pill badge-soft-warning"><i class="bi bi-exclamation-circle-fill me-1"></i>Not Enrolled</span>
+                {% endif %}
+            </div>
+
+            {% if student.has_face_enrolled and face_profile %}
+                <p class="small text-muted mb-2">
+                    Your facial profile is active for classroom attendance verification using OpenCV YuNet + SFace.
+                </p>
+                <ul class="list-unstyled small text-muted mb-3">
+                    <li class="mb-1"><strong>Samples Stored:</strong> {{ face_profile.samples_count }}</li>
+                    <li class="mb-1"><strong>Enrolled At:</strong> {{ face_profile.enrolled_at|pkt_short }}</li>
+                    <li class="mb-0"><strong>Last Updated:</strong> {{ face_profile.updated_at|pkt_short }}</li>
+                </ul>
+                <a href="{{ url_for('student.enroll_face') }}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-camera-video me-1"></i>Re-Enroll / Update Face
+                </a>
+            {% else %}
+                <p class="small text-muted mb-3">
+                    You have not enrolled your face profile yet. Complete face enrollment before marking attendance.
+                </p>
+                <a href="{{ url_for('student.enroll_face') }}" class="btn btn-warning btn-sm fw-semibold">
+                    <i class="bi bi-camera-video-fill me-1"></i>Enroll Face Now
+                </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Right Column: Enrolled Courses -->
+    <div class="col-lg-7">
+        <div class="card-clean">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-bookmark-fill text-primary me-2"></i>Enrolled Courses</h2>
+                    <div class="small text-muted">Overall attendance: <strong>{{ overall_pct }}%</strong> ({{ total_present }} / {{ total_sessions }} sessions)</div>
+                </div>
+                <span class="badge badge-soft-info">{{ course_summary|length }} courses</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Course Name</th>
+                            <th>Instructor</th>
+                            <th>Attendance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in course_summary %}
+                        <tr>
+                            <td><span class="badge badge-soft-info fw-bold">{{ item.course.course_code }}</span></td>
+                            <td class="fw-semibold">{{ item.course.course_name }}</td>
+                            <td class="small text-muted">
+                                {{ item.course.teacher.full_name if item.course.teacher else 'Unassigned' }}
+                            </td>
+                            <td>
+                                <span class="fw-semibold {% if item.percentage >= 75 %}text-success{% else %}text-danger{% endif %}">
+                                    {{ item.percentage }}%
+                                </span>
+                                <span class="small text-muted">({{ item.present_count }}/{{ item.total_sessions }})</span>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center text-muted py-4">
+                                You are not enrolled in any courses yet. Contact your administrator.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

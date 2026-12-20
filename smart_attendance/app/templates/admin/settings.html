@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Geofence & AI Settings{% endblock %}
+{% block page_title %}Campus Geofence &amp; Verification Settings{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Configure supervisor-approved university coordinates, geofence radius, and face match threshold</p>{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card-clean p-4">
+            <form method="post" action="{{ url_for('admin.settings') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-geo-alt-fill text-primary me-2"></i>Campus Geofence Boundary</h2>
+                    {% if campus.is_geofence_configured %}
+                        <span class="badge rounded-pill badge-soft-success"><i class="bi bi-check-circle me-1"></i>Campus GPS Configured</span>
+                    {% else %}
+                        <span class="badge rounded-pill badge-soft-warning"><i class="bi bi-exclamation-triangle me-1"></i>Coordinates Not Set Yet</span>
+                    {% endif %}
+                </div>
+
+                {% if not campus.is_geofence_configured %}
+                <div class="alert alert-warning py-2 px-3 small border-0 mb-3">
+                    <i class="bi bi-geo-alt me-1"></i>
+                    No dummy coordinates are stored. Click <strong>Use My Current Browser Location</strong> or enter your real university latitude and longitude below, then save.
+                </div>
+                {% endif %}
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Campus Name</label>
+                    <input type="text" name="campus_name" class="form-control" value="{{ campus.campus_name }}" required>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Campus Latitude</label>
+                        <input
+                            type="number"
+                            step="any"
+                            id="campusLat"
+                            name="latitude"
+                            class="form-control"
+                            placeholder="Enter latitude"
+                            value="{{ campus.latitude if campus.latitude is not none else '' }}"
+                        >
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Campus Longitude</label>
+                        <input
+                            type="number"
+                            step="any"
+                            id="campusLon"
+                            name="longitude"
+                            class="form-control"
+                            placeholder="Enter longitude"
+                            value="{{ campus.longitude if campus.longitude is not none else '' }}"
+                        >
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Allowed Radius (meters)</label>
+                        <input type="number" step="10" min="10" max="50000" name="radius_meters" class="form-control" value="{{ campus.radius_meters|int }}" required>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <button type="button" id="detectCampusLocationBtn" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-crosshair me-1"></i>Use My Current Browser Location as Campus Center
+                    </button>
+                    <div id="campusGeoMsg" class="small text-muted mt-2">
+                        {% if campus.is_geofence_configured %}
+                            Saved center: <code>{{ "%.6f"|format(campus.latitude) }}, {{ "%.6f"|format(campus.longitude) }}</code> &bull; Radius: <strong>{{ campus.radius_meters|int }}m</strong> &bull; Updated {{ campus.updated_at|pkt_short }}
+                        {% else %}
+                            Click the button above while on campus or enter verified coordinates manually.
+                        {% endif %}
+                    </div>
+                </div>
+
+                <hr class="my-4">
+
+                <h2 class="h6 fw-bold mb-3"><i class="bi bi-shield-check text-success me-2"></i>Validation Layers</h2>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" role="switch" id="geofenceEnabled" name="geofence_enabled" {% if campus.geofence_enabled %}checked{% endif %}>
+                    <label class="form-check-label fw-semibold small" for="geofenceEnabled">Enforce Campus Geofence Validation</label>
+                    <div class="text-muted" style="font-size: 0.78rem;">Reject attendance submissions coming from outside the configured campus radius.</div>
+                </div>
+
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" role="switch" id="faceEnabled" name="face_verification_enabled" {% if campus.face_verification_enabled %}checked{% endif %}>
+                    <label class="form-check-label fw-semibold small" for="faceEnabled">Enforce Live Face Verification</label>
+                    <div class="text-muted" style="font-size: 0.78rem;">Require students to enroll their face once and verify via webcam when marking attendance.</div>
+                </div>
+
+                <div class="mb-4" style="max-width: 320px;">
+                    <label class="form-label small fw-semibold">Minimum Face Similarity Threshold (%)</label>
+                    <input
+                        type="number"
+                        step="1"
+                        min="30"
+                        max="95"
+                        name="face_match_threshold"
+                        class="form-control"
+                        value="{{ (campus.face_match_threshold * 100)|round(0)|int }}"
+                        required
+                    >
+                    <div class="form-text">OpenCV SFace cosine similarity. Official threshold is 36%; recommended classroom range is 38%–50%.</div>
+                </div>
+
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-check2-circle me-1"></i>Save Configuration
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card-clean p-4">
+            <h3 class="h6 fw-bold mb-3"><i class="bi bi-info-circle text-info me-2"></i>Important FYP Notes</h3>
+            <ul class="small text-muted ps-3 mb-0">
+                <li class="mb-2">Set the actual coordinates of your university campus (obtain via authorized survey or click <em>Use My Current Location</em> during your classroom demo).</li>
+                <li class="mb-2">Browser GPS/Wi-Fi accuracy can vary by 15m–150m indoors, so choose a supervisor-approved radius (e.g., 250m–500m).</li>
+                <li class="mb-2">Geofencing and appearance-based face matching work together as layered verification controls, not absolute spoof-proof guarantees.</li>
+                <li class="mb-0">Student face reference images are stored privately inside <code>instance/face_data/</code> and are never exposed as public static files.</li>
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.getElementById("detectCampusLocationBtn")?.addEventListener("click", () => {
+    const msg = document.getElementById("campusGeoMsg");
+    if (!navigator.geolocation) {
+        msg.textContent = "Geolocation is not supported by this browser.";
+        return;
+    }
+    msg.className = "small text-muted mt-2";
+    msg.textContent = "Detecting GPS coordinates...";
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            document.getElementById("campusLat").value = pos.coords.latitude.toFixed(6);
+            document.getElementById("campusLon").value = pos.coords.longitude.toFixed(6);
+            const acc = Math.round(pos.coords.accuracy || 0);
+            msg.className = "small text-success mt-2";
+            msg.textContent = `GPS coordinates filled (accuracy ±${acc}m). Click Save Configuration to store in SQLite.`;
+        },
+        (err) => {
+            msg.className = "small text-danger mt-2";
+            if (err && err.code === err.PERMISSION_DENIED) {
+                msg.textContent = "Location permission denied. Allow location access in browser site settings and retry.";
+            } else {
+                msg.textContent = "Location unavailable. Enter campus latitude and longitude manually.";
+            }
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+});
+</script>
+{% endblock %}

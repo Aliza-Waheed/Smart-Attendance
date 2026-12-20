@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Attendance Audit Logs{% endblock %}
+{% block page_title %}Attendance Verification Audit Logs{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Inspect rejected attendance attempts and teacher manual approvals (PKT timestamps; no raw webcam images stored)</p>{% endblock %}
+
+{% block content %}
+<div class="card-clean p-3 mb-4">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Event Type</label>
+            <select name="event_type" class="form-select form-select-sm">
+                <option value="">All Events</option>
+                <option value="rejected" {% if filters.event_type == 'rejected' %}selected{% endif %}>Rejected Attempts</option>
+                <option value="manual_approval" {% if filters.event_type == 'manual_approval' %}selected{% endif %}>Manual Approvals</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Category</label>
+            <select name="category" class="form-select form-select-sm">
+                <option value="">All Reasons</option>
+                {% for key, label in categories %}
+                    <option value="{{ key }}" {% if filters.category == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Course</label>
+            <select name="course_id" class="form-select form-select-sm">
+                <option value="">All Courses</option>
+                {% for c in courses %}
+                    <option value="{{ c.id }}" {% if filters.course_id == c.id %}selected{% endif %}>{{ c.course_code }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Student</label>
+            <select name="student_id" class="form-select form-select-sm">
+                <option value="">All Students</option>
+                {% for st in students %}
+                    <option value="{{ st.id }}" {% if filters.student_id == st.id %}selected{% endif %}>{{ st.student_roll_no or '' }} {{ st.full_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">From / To (PKT)</label>
+            <div class="d-flex gap-1">
+                <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm" title="From Date">
+                <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm" title="To Date">
+            </div>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1"><i class="bi bi-funnel me-1"></i>Filter</button>
+            <a href="{{ url_for('admin.audit_logs') }}" class="btn btn-outline-secondary btn-sm">Clear</a>
+        </div>
+    </form>
+</div>
+
+<div class="card-clean">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <span class="small fw-semibold">Audit Entries: <span class="badge badge-soft-info ms-1">{{ logs|length }}</span></span>
+        <span class="small text-muted"><i class="bi bi-shield-lock me-1"></i>Privacy-safe metadata only</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Timestamp (PKT)</th>
+                    <th>Student</th>
+                    <th>Course &amp; Session</th>
+                    <th>Category</th>
+                    <th>Details / Reason</th>
+                    <th>GPS Distance</th>
+                    <th>Review Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr>
+                    <td class="small text-nowrap">{{ log.created_at|pkt_datetime }}</td>
+                    <td>
+                        <div class="fw-semibold">{{ log.student.full_name }}</div>
+                        <div class="small text-muted">{{ log.student.student_roll_no or log.student.email }}</div>
+                    </td>
+                    <td>
+                        {% if log.course %}
+                            <span class="badge badge-soft-info">{{ log.course.course_code }}</span>
+                        {% else %}
+                            <span class="badge badge-soft-secondary">Unknown</span>
+                        {% endif %}
+                        <div class="small text-muted">
+                            {% if log.session %}
+                                {{ log.session.title }} (<code>{{ log.session.session_code }}</code>)
+                            {% elif log.submitted_code %}
+                                Code: <code>{{ log.submitted_code }}</code>
+                            {% else %}
+                                No code submitted
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        {% if log.event_type == 'manual_approval' %}
+                            <span class="badge rounded-pill badge-soft-success">{{ log.category_label }}</span>
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-danger">{{ log.category_label }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="small text-muted" style="max-width: 280px;">{{ log.reason }}</td>
+                    <td class="small font-monospace text-nowrap">
+                        {% if log.distance_meters is not none %}{{ "%.1f"|format(log.distance_meters) }}m{% else %}—{% endif %}
+                    </td>
+                    <td class="small">
+                        {% if log.review_status == 'approved' %}
+                            <span class="badge rounded-pill badge-soft-success">Approved</span>
+                            {% if log.reviewed_by %}
+                                <div class="text-muted" style="font-size: 0.74rem;">by {{ log.reviewed_by.full_name }}</div>
+                            {% endif %}
+                        {% elif log.review_status == 'pending' %}
+                            <span class="badge rounded-pill badge-soft-warning">Pending Review</span>
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-secondary">N/A</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted py-4">No audit log entries match your filter.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

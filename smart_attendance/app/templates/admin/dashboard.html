@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block page_title %}Admin Dashboard{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">System-wide attendance metrics and campus activity overview</p>{% endblock %}
+
+{% block content %}
+<!-- KPI Row -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Total Students</div>
+                <div class="stat-value">{{ stats.total_students }}</div>
+                <div class="small text-muted mt-1">{{ stats.enrolled_faces }} face profiles enrolled</div>
+            </div>
+            <span class="stat-icon indigo"><i class="bi bi-people-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Teachers</div>
+                <div class="stat-value">{{ stats.total_teachers }}</div>
+                <div class="small text-muted mt-1">{{ stats.total_courses }} active courses</div>
+            </div>
+            <span class="stat-icon sky"><i class="bi bi-person-badge-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Attendance Sessions</div>
+                <div class="stat-value">{{ stats.total_sessions }}</div>
+                <div class="small text-success mt-1 fw-medium">{{ stats.active_sessions }} currently open</div>
+            </div>
+            <span class="stat-icon amber"><i class="bi bi-qr-code"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Verified Present Marks</div>
+                <div class="stat-value">{{ stats.total_present }}</div>
+                <div class="small text-muted mt-1">Timestamped records</div>
+            </div>
+            <span class="stat-icon emerald"><i class="bi bi-patch-check-fill"></i></span>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="card-clean p-3 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="fw-semibold small text-muted"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>Quick Management Actions</div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('admin.students') }}" class="btn btn-sm btn-primary"><i class="bi bi-person-plus me-1"></i>Manage Students</a>
+        <a href="{{ url_for('admin.teachers') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-person-badge me-1"></i>Manage Teachers</a>
+        <a href="{{ url_for('admin.courses') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-journal-plus me-1"></i>Manage Courses</a>
+        <a href="{{ url_for('admin.reports') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download me-1"></i>Reports &amp; CSV</a>
+        <a href="{{ url_for('admin.audit_logs') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-shield-exclamation me-1"></i>Audit Logs</a>
+        <a href="{{ url_for('admin.settings') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-geo-alt me-1"></i>Campus Geofence</a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Recent Sessions -->
+    <div class="col-lg-6">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-clock-history me-2 text-primary"></i>Recent Sessions</h2>
+                <span class="badge badge-soft-secondary">{{ recent_sessions|length }} shown</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Course</th>
+                            <th>Code</th>
+                            <th>Present</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in recent_sessions %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ s.course.course_code }}</div>
+                                <div class="small text-muted">{{ s.title }}</div>
+                            </td>
+                            <td><code class="fw-bold">{{ s.session_code }}</code></td>
+                            <td>{{ s.records.count() }} / {{ s.course.student_count }}</td>
+                            <td>
+                                {% if s.effective_status == 'active' %}
+                                    <span class="badge rounded-pill badge-soft-success">Active</span>
+                                {% elif s.effective_status == 'expired' %}
+                                    <span class="badge rounded-pill badge-soft-warning">Expired</span>
+                                {% else %}
+                                    <span class="badge rounded-pill badge-soft-secondary">Closed</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center text-muted py-4">No sessions created yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Verified Attendance -->
+    <div class="col-lg-6">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-check2-circle me-2 text-success"></i>Recent Attendance Marks</h2>
+                <a href="{{ url_for('admin.reports') }}" class="small text-decoration-none fw-semibold">View all &rarr;</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Student</th>
+                            <th>Course</th>
+                            <th>Time (PKT)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in recent_records %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ r.student.full_name }}</div>
+                                <div class="small text-muted">{{ r.student.student_roll_no or r.student.email }}</div>
+                            </td>
+                            <td>
+                                <span class="badge badge-soft-info">{{ r.session.course.course_code }}</span>
+                                <div class="small text-muted">{{ r.verification_result }}</div>
+                            </td>
+                            <td class="small text-muted text-nowrap">{{ r.marked_at|pkt_short }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="text-center text-muted py-4">No attendance records yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

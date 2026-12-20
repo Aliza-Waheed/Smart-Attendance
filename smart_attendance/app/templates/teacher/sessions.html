@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}My Sessions{% endblock %}
+{% block page_title %}Attendance Sessions{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">View active and historical attendance sessions for your courses</p>{% endblock %}
+
+{% block content %}
+<div class="card-clean p-3 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <form method="get" class="d-flex flex-wrap gap-2 align-items-center">
+        <select name="course_id" class="form-select form-select-sm" style="min-width: 240px;">
+            <option value="">All Assigned Courses</option>
+            {% for c in courses %}
+                <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.course_code }} — {{ c.course_name }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Filter</button>
+    </form>
+    <a href="{{ url_for('teacher.create_session') }}" class="btn btn-primary btn-sm">
+        <i class="bi bi-plus-lg me-1"></i>Start New Session
+    </a>
+</div>
+
+<div class="card-clean">
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Course</th>
+                    <th>Session Title</th>
+                    <th>Code</th>
+                    <th>Started (PKT)</th>
+                    <th>Present</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in sessions %}
+                <tr>
+                    <td><span class="badge badge-soft-info">{{ s.course.course_code }}</span></td>
+                    <td class="fw-semibold">{{ s.title }}</td>
+                    <td><code>{{ s.session_code }}</code></td>
+                    <td class="small text-muted">{{ s.starts_at|pkt_short }}</td>
+                    <td><strong>{{ s.records.count() }}</strong> / {{ s.course.student_count }}</td>
+                    <td>
+                        {% if s.effective_status == 'active' %}
+                            <span class="badge rounded-pill badge-soft-success">Active</span>
+                        {% elif s.effective_status == 'expired' %}
+                            <span class="badge rounded-pill badge-soft-warning">Expired</span>
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-secondary">Closed</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a href="{{ url_for('teacher.session_detail', session_id=s.id) }}" class="btn btn-sm btn-outline-primary">View Details</a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">No sessions found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Mark Attendance{% endblock %}
+{% block page_title %}Mark Attendance{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Complete session code, live face verification, and campus geofence checks</p>{% endblock %}
+
+{% block content %}
+<div
+    id="attendanceConfig"
+    data-face-enabled="{{ 'true' if campus.face_verification_enabled else 'false' }}"
+    data-geo-enabled="{{ 'true' if campus.geofence_enabled else 'false' }}"
+    data-geo-configured="{{ 'true' if campus.is_geofence_configured else 'false' }}"
+    data-campus-lat="{{ campus.latitude if campus.latitude is not none else '' }}"
+    data-campus-lon="{{ campus.longitude if campus.longitude is not none else '' }}"
+    data-campus-radius="{{ campus.radius_meters }}"
+></div>
+
+{% if campus.geofence_enabled and not campus.is_geofence_configured %}
+<div class="alert alert-warning border-0 shadow-sm mb-4">
+    <strong><i class="bi bi-geo-alt-fill me-1"></i>Campus Location Not Configured:</strong>
+    The administrator has not set the university campus GPS coordinates yet. Attendance submissions with geofencing enabled cannot pass until campus coordinates are configured in Admin Settings.
+</div>
+{% endif %}
+
+{% if campus.face_verification_enabled and not has_face_enrolled %}
+<div class="alert alert-danger border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <strong><i class="bi bi-exclamation-octagon-fill me-1"></i>Face Enrollment Missing:</strong>
+        You must enroll your face profile before your attendance can be verified.
+    </div>
+    <a href="{{ url_for('student.enroll_face') }}" class="btn btn-danger btn-sm">Complete Face Enrollment &rarr;</a>
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <!-- Step 1: QR Scanner / Manual Code -->
+    <div class="col-lg-6">
+        <div class="card-clean p-4 mb-4">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="step-badge">1</span>
+                <h2 class="h6 fw-bold mb-0">Session QR Scan or Manual Code</h2>
+            </div>
+
+            <div class="mb-3">
+                <button type="button" id="toggleQrScannerBtn" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-qr-code-scan me-1"></i>Scan QR with Camera
+                </button>
+                <div id="qrScannerStatus" class="small text-muted mt-2">
+                    Scan the classroom QR code or type the teacher's session code manually below.
+                </div>
+            </div>
+
+            <div id="qrReaderWrapper" class="d-none mb-3">
+                <div id="qrReader" class="rounded-3 overflow-hidden border" style="max-width: 360px;"></div>
+            </div>
+
+            <label for="sessionCodeInput" class="form-label small fw-semibold">Session Code (Manual Fallback)</label>
+            <div class="input-group mb-2">
+                <input
+                    type="text"
+                    id="sessionCodeInput"
+                    class="form-control font-monospace text-uppercase fw-bold"
+                    placeholder="e.g. ATT-7K9M2P"
+                    value="{{ prefill_code }}"
+                >
+                <button type="button" id="validateCodeBtn" class="btn btn-outline-secondary">Verify Code</button>
+            </div>
+            <div id="codeStatusBox"></div>
+        </div>
+
+        <!-- Step 3: Campus Geofence -->
+        <div class="card-clean p-4">
+            <div class="d-flex align-items-center justify-content-between mb-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="step-badge">3</span>
+                    <h2 class="h6 fw-bold mb-0">Campus Location Check</h2>
+                </div>
+                {% if campus.geofence_enabled %}
+                    <span class="badge badge-soft-info">Radius: {{ campus.radius_meters|int }}m</span>
+                {% else %}
+                    <span class="badge badge-soft-secondary">Optional</span>
+                {% endif %}
+            </div>
+
+            <p class="small text-muted mb-3">
+                Verify you are within <strong>{{ campus.campus_name }}</strong> boundary ({{ campus.radius_meters|int }}m).
+                Browser location permission is required.
+            </p>
+
+            <button type="button" id="getLocationBtn" class="btn btn-outline-primary btn-sm mb-2">
+                <i class="bi bi-geo-alt-fill me-1"></i>Detect My Location
+            </button>
+            <div id="locationStatus" class="small text-muted">Location not captured yet.</div>
+
+            <div class="row g-2 mt-2">
+                <div class="col-sm-4">
+                    <div class="p-2 rounded bg-light border small">
+                        <span class="text-muted">Latitude:</span> <strong id="latDisplay" class="font-monospace">—</strong>
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="p-2 rounded bg-light border small">
+                        <span class="text-muted">Longitude:</span> <strong id="lonDisplay" class="font-monospace">—</strong>
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="p-2 rounded bg-light border small">
+                        <span class="text-muted">Distance:</span> <strong id="distanceDisplay" class="font-monospace">—</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Step 2: Live Face Verification + Final Submit -->
+    <div class="col-lg-6">
+        <div class="card-clean p-4 mb-4">
+            <div class="d-flex align-items-center justify-content-between mb-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="step-badge">2</span>
+                    <h2 class="h6 fw-bold mb-0">Live Face Verification</h2>
+                </div>
+                {% if campus.face_verification_enabled %}
+                    <span class="badge badge-soft-info">Required</span>
+                {% else %}
+                    <span class="badge badge-soft-secondary">Optional</span>
+                {% endif %}
+            </div>
+
+            <div class="camera-stage mb-3">
+                <video id="faceVideo" autoplay playsinline muted></video>
+                <img id="facePreview" class="camera-preview d-none" alt="Captured face preview">
+                <div class="face-oval-guide"></div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-center gap-2">
+                <button type="button" id="startFaceCameraBtn" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-camera-video me-1"></i>Open Camera
+                </button>
+                <button type="button" id="captureFaceBtn" class="btn btn-primary btn-sm" disabled>
+                    <i class="bi bi-camera me-1"></i>Capture Live Face
+                </button>
+                <button type="button" id="retakeFaceBtn" class="btn btn-outline-secondary btn-sm d-none">
+                    <i class="bi bi-arrow-repeat me-1"></i>Retake
+                </button>
+            </div>
+            <div id="faceCameraStatus" class="small text-muted text-center mt-2">
+                Open your webcam and capture a clear photo to match against your enrolled profile.
+            </div>
+        </div>
+
+        <!-- Step 4: Submit -->
+        <div class="card-clean p-4">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="step-badge">4</span>
+                <h2 class="h6 fw-bold mb-0">Submit Verified Attendance</h2>
+            </div>
+            <button type="button" id="submitAttendanceBtn" class="btn btn-success btn-lg w-100 fw-semibold">
+                <i class="bi bi-patch-check-fill me-2"></i>Verify &amp; Mark Present
+            </button>
+            <div id="attendanceResultPanel" class="mt-3 d-none"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+<script src="{{ url_for('static', filename='js/attendance.js') }}"></script>
+{% endblock %}

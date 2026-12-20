@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Face Enrollment{% endblock %}
+{% block page_title %}Face Enrollment{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Capture 1 to 3 clear photos of your face for classroom attendance verification</p>{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="card-clean p-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-camera-video text-primary me-2"></i>Live Camera Capture</h2>
+                {% if profile %}
+                    <span class="badge rounded-pill badge-soft-success"><i class="bi bi-check-circle me-1"></i>Enrolled ({{ profile.samples_count }} sample{% if profile.samples_count != 1 %}s{% endif %})</span>
+                {% else %}
+                    <span class="badge rounded-pill badge-soft-warning">Not Yet Enrolled</span>
+                {% endif %}
+            </div>
+
+            <!-- Webcam Stage -->
+            <div class="camera-stage mb-3">
+                <video id="enrollVideo" autoplay playsinline muted></video>
+                <div class="face-oval-guide"></div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-center gap-2 mb-2">
+                <button type="button" id="startEnrollCamBtn" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-camera-video me-1"></i>Start Camera
+                </button>
+                <button type="button" id="captureSampleBtn" class="btn btn-primary btn-sm" disabled>
+                    <i class="bi bi-camera me-1"></i>Capture Photo (<span id="sampleCounter">0</span>/3)
+                </button>
+                <button type="button" id="clearSamplesBtn" class="btn btn-outline-secondary btn-sm d-none">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Clear
+                </button>
+            </div>
+            <div id="enrollCamStatus" class="small text-muted text-center mb-3">
+                Click "Start Camera" and grant browser camera permission to begin.
+            </div>
+
+            <!-- Captured Thumbnails -->
+            <div id="capturedSamplesWrap" class="d-flex justify-content-center flex-wrap gap-2 mb-3"></div>
+
+            <!-- Explicit Privacy Consent (Blueprint Section 4 & Prompt 8) -->
+            <div class="p-3 rounded-3 bg-light border mb-3">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="privacyConsent">
+                    <label class="form-check-label small" for="privacyConsent">
+                        <strong>Privacy Consent:</strong> I consent to capturing and storing my facial feature encoding
+                        solely for university classroom attendance verification within this system.
+                    </label>
+                </div>
+            </div>
+
+            <button
+                type="button"
+                id="submitEnrollmentBtn"
+                class="btn btn-success w-100 fw-semibold"
+                data-enroll-url="{{ url_for('student.enroll_face') }}"
+                data-mark-url="{{ url_for('student.mark_attendance') }}"
+                disabled
+            >
+                <i class="bi bi-patch-check me-1"></i>Save Face Enrollment
+            </button>
+
+            <div id="enrollResultBox" class="mt-3 d-none"></div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card-clean p-4 mb-3">
+            <h3 class="h6 fw-bold mb-3"><i class="bi bi-lightbulb text-warning me-2"></i>Tips for High Match Accuracy</h3>
+            <ul class="small text-muted ps-3 mb-0">
+                <li class="mb-2">Face a soft, even light source; avoid strong light directly behind your head.</li>
+                <li class="mb-2">Center your face inside the oval guide and look directly toward the camera.</li>
+                <li class="mb-2">Capturing <strong>3 samples</strong> with slight natural expression variations improves verification reliability.</li>
+                <li class="mb-0">Ensure only one person is visible in the frame during enrollment.</li>
+            </ul>
+        </div>
+
+        <div class="card-clean p-4">
+            <h3 class="h6 fw-bold mb-2"><i class="bi bi-shield-lock text-primary me-2"></i>Data Handling &amp; Limitations</h3>
+            <p class="small text-muted mb-2">
+                Enrolled face encodings and reference portraits are stored privately inside restricted server storage
+                and are never exposed as public URLs.
+            </p>
+            <p class="small text-muted mb-0">
+                <strong>Prototype Note:</strong> Appearance-based verification can be affected by dramatic lighting changes,
+                occlusions, or low-quality cameras. This prototype does not claim spoof-proof liveness detection.
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const videoEl = document.getElementById("enrollVideo");
+    const statusEl = document.getElementById("enrollCamStatus");
+    const startBtn = document.getElementById("startEnrollCamBtn");
+    const captureBtn = document.getElementById("captureSampleBtn");
+    const clearBtn = document.getElementById("clearSamplesBtn");
+    const counterEl = document.getElementById("sampleCounter");
+    const thumbsWrap = document.getElementById("capturedSamplesWrap");
+    const consentBox = document.getElementById("privacyConsent");
+    const submitBtn = document.getElementById("submitEnrollmentBtn");
+    const resultBox = document.getElementById("enrollResultBox");
+
+    const webcam = new WebcamController(videoEl, statusEl);
+    let samples = [];
+
+    function updateUi() {
+        counterEl.textContent = samples.length;
+        thumbsWrap.innerHTML = samples
+            .map((src, i) => `<img src="${src}" class="capture-thumb" alt="Sample ${i + 1}">`)
+            .join("");
+        clearBtn.classList.toggle("d-none", samples.length === 0);
+        captureBtn.disabled = !webcam.stream || samples.length >= 3;
+        submitBtn.disabled = samples.length === 0 || !consentBox.checked;
+    }
+
+    startBtn.addEventListener("click", async () => {
+        const ok = await webcam.start();
+        if (ok) updateUi();
+    });
+
+    captureBtn.addEventListener("click", () => {
+        if (samples.length >= 3) return;
+        const dataUrl = webcam.captureDataUrl();
+        if (!dataUrl) return;
+        samples.push(dataUrl);
+        updateUi();
+        if (samples.length >= 3) {
+            webcam.setStatus("3 samples captured! Check the privacy consent box and click Save Face Enrollment.", "success");
+        }
+    });
+
+    clearBtn.addEventListener("click", () => {
+        samples = [];
+        updateUi();
+    });
+
+    consentBox.addEventListener("change", updateUi);
+
+    submitBtn.addEventListener("click", async () => {
+        submitBtn.disabled = true;
+        const orig = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving Face Profile...';
+        resultBox.classList.add("d-none");
+
+        const enrollUrl = submitBtn.dataset.enrollUrl || "/student/enroll-face";
+        const markUrl = submitBtn.dataset.markUrl || "/student/mark-attendance";
+
+        try {
+            const res = await fetch(enrollUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": getCsrfToken(),
+                },
+                body: JSON.stringify({
+                    consent: consentBox.checked,
+                    images: samples,
+                }),
+            });
+            const data = await res.json();
+            resultBox.classList.remove("d-none");
+            if (data.success) {
+                webcam.stop();
+                resultBox.innerHTML = `
+                    <div class="alert alert-success border-0 mb-0">
+                        <i class="bi bi-check-circle-fill me-1"></i>${data.message}
+                        <div class="mt-2"><a href="${markUrl}" class="btn btn-sm btn-success">Proceed to Mark Attendance &rarr;</a></div>
+                    </div>`;
+            } else {
+                resultBox.innerHTML = `<div class="alert alert-danger border-0 mb-0"><i class="bi bi-exclamation-triangle-fill me-1"></i>${data.message}</div>`;
+            }
+        } catch (_) {
+            resultBox.classList.remove("d-none");
+            resultBox.innerHTML = '<div class="alert alert-danger border-0 mb-0">Network error while saving face enrollment.</div>';
+        } finally {
+            submitBtn.innerHTML = orig;
+            updateUi();
+        }
+    });
+
+    window.addEventListener("beforeunload", () => webcam.stop());
+});
+</script>
+{% endblock %}

@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Manual Review{% endblock %}
+{% block page_title %}Manual Attendance Review{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Review failed attendance attempts for your courses and record authorized manual approvals</p>{% endblock %}
+
+{% block content %}
+<div class="card-clean p-3 mb-4">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Course</label>
+            <select name="course_id" class="form-select form-select-sm">
+                <option value="">All My Courses</option>
+                {% for c in courses %}
+                    <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.course_code }} — {{ c.course_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Review Status</label>
+            <select name="review_status" class="form-select form-select-sm">
+                <option value="">Pending &amp; Approved</option>
+                <option value="pending" {% if selected_review_status == 'pending' %}selected{% endif %}>Pending Review</option>
+                <option value="approved" {% if selected_review_status == 'approved' %}selected{% endif %}>Approved</option>
+            </select>
+        </div>
+        <div class="col-md-3 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+            <a href="{{ url_for('teacher.manual_review') }}" class="btn btn-outline-secondary btn-sm">Clear</a>
+        </div>
+    </form>
+</div>
+
+<!-- Failed Attempts Table -->
+<div class="card-clean mb-4">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>Failed Attendance Attempts (Your Courses)</h2>
+        <span class="badge badge-soft-info">{{ failed_logs|length }} attempts</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Timestamp (PKT)</th>
+                    <th>Student</th>
+                    <th>Course &amp; Session</th>
+                    <th>Failure Reason</th>
+                    <th>GPS Distance</th>
+                    <th>Status / Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in failed_logs %}
+                <tr>
+                    <td class="small text-nowrap">{{ log.created_at|pkt_datetime }}</td>
+                    <td>
+                        <div class="fw-semibold">{{ log.student.full_name }}</div>
+                        <div class="small text-muted">{{ log.student.student_roll_no or log.student.email }}</div>
+                    </td>
+                    <td>
+                        <span class="badge badge-soft-info">{{ log.course.course_code }}</span>
+                        <div class="small text-muted">{{ log.session.title }} (<code>{{ log.session.session_code }}</code>)</div>
+                    </td>
+                    <td>
+                        <span class="badge rounded-pill badge-soft-danger mb-1">{{ log.category_label }}</span>
+                        <div class="small text-muted">{{ log.reason }}</div>
+                    </td>
+                    <td class="small font-monospace text-nowrap">
+                        {% if log.distance_meters is not none %}{{ "%.1f"|format(log.distance_meters) }}m{% else %}—{% endif %}
+                    </td>
+                    <td>
+                        {% if log.review_status == 'approved' %}
+                            <span class="badge rounded-pill badge-soft-success"><i class="bi bi-check-circle me-1"></i>Approved</span>
+                            <div class="small text-muted mt-1">{{ log.review_reason }}</div>
+                        {% else %}
+                            <button
+                                type="button"
+                                class="btn btn-sm btn-outline-success"
+                                data-bs-toggle="modal"
+                                data-bs-target="#approveModal{{ log.id }}"
+                            >
+                                <i class="bi bi-check2-circle me-1"></i>Approve Manually
+                            </button>
+                        {% endif %}
+                    </td>
+                </tr>
+
+                {% if log.review_status == 'pending' %}
+                <!-- Manual Approval Modal -->
+                <div class="modal fade" id="approveModal{{ log.id }}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog">
+                        <form method="post" action="{{ url_for('teacher.approve_manual_attendance', log_id=log.id) }}" class="modal-content">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">Manual Attendance Approval</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="p-2 rounded bg-light border small mb-3">
+                                    <div><strong>Student:</strong> {{ log.student.full_name }} ({{ log.student.student_roll_no or log.student.email }})</div>
+                                    <div><strong>Session:</strong> {{ log.course.course_code }} — {{ log.session.title }}</div>
+                                    <div><strong>Original Failure:</strong> {{ log.category_label }}</div>
+                                </div>
+                                <div class="mb-0">
+                                    <label class="form-label small fw-semibold">Mandatory Approval Reason</label>
+                                    <textarea
+                                        name="approval_reason"
+                                        class="form-control"
+                                        rows="3"
+                                        minlength="5"
+                                        placeholder="e.g. Verified student physically present in room B-204; dim lighting caused face mismatch."
+                                        required
+                                    ></textarea>
+                                    <div class="form-text">This reason is permanently saved in the attendance and audit logs.</div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-success btn-sm">Confirm Approval</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">No failed attendance attempts found for your courses.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Manual Approval Audit Trail -->
+<div class="card-clean">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-check text-success me-2"></i>Your Manual Approval Audit History</h2>
+        <span class="badge badge-soft-secondary">{{ approval_logs|length }} approvals</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Approved At (PKT)</th>
+                    <th>Student</th>
+                    <th>Course &amp; Session</th>
+                    <th>Approval Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ap in approval_logs %}
+                <tr>
+                    <td class="small text-nowrap">{{ ap.created_at|pkt_datetime }}</td>
+                    <td class="fw-semibold">{{ ap.student.full_name }} <span class="text-muted small">({{ ap.student.student_roll_no or '' }})</span></td>
+                    <td>
+                        {% if ap.course %}<span class="badge badge-soft-info">{{ ap.course.course_code }}</span>{% endif %}
+                        <span class="small text-muted">{% if ap.session %}{{ ap.session.title }}{% endif %}</span>
+                    </td>
+                    <td class="small text-muted">{{ ap.review_reason or ap.reason }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4" class="text-center text-muted py-4">No manual approvals recorded yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

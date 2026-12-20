@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}Session {{ att_session.session_code }}{% endblock %}
+{% block page_title %}{{ att_session.course.course_code }} — {{ att_session.title }}{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">{{ att_session.course.course_name }} &bull; Started {{ att_session.starts_at|pkt_short }}</p>{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Left Column: QR & Live Countdown -->
+    <div class="col-lg-5">
+        <div class="card-clean p-4 text-center">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <span class="small fw-semibold text-muted">SESSION STATUS</span>
+                <span id="sessionStatusBadge" class="badge rounded-pill {% if att_session.effective_status == 'active' %}badge-soft-success{% elif att_session.effective_status == 'expired' %}badge-soft-warning{% else %}badge-soft-secondary{% endif %} px-3 py-2 text-uppercase">
+                    {{ att_session.effective_status }}
+                </span>
+            </div>
+
+            <div class="qr-showcase mb-3">
+                <img src="{{ qr_data_uri }}" alt="Session QR Code {{ att_session.session_code }}" class="img-fluid" style="width: 240px; height: 240px;">
+            </div>
+
+            <div class="small text-muted mb-1">Manual Fallback Code</div>
+            <div class="mb-3 d-flex justify-content-center align-items-center gap-2">
+                <span class="session-code-display">{{ att_session.session_code }}</span>
+            </div>
+
+            <div class="mb-3">
+                <button type="button" class="btn btn-outline-primary btn-sm" data-copy-text="{{ att_session.session_code }}">
+                    <i class="bi bi-clipboard me-1"></i>Copy Code
+                </button>
+                <a href="{{ url_for('teacher.session_qr_image', session_id=att_session.id) }}" download="QR_{{ att_session.session_code }}.png" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-download me-1"></i>Download QR PNG
+                </a>
+            </div>
+
+            <!-- Countdown Timer -->
+            <div class="p-3 rounded-3 bg-light border mb-3">
+                <div class="small text-muted mb-1">Time Remaining</div>
+                <div
+                    id="countdownTimer"
+                    class="countdown-box {% if att_session.is_open %}text-primary{% else %}text-muted{% endif %}"
+                    data-remaining="{{ att_session.remaining_seconds }}"
+                    data-live-url="{{ url_for('teacher.session_live_status', session_id=att_session.id) }}"
+                    data-is-open="{{ 'true' if att_session.is_open else 'false' }}"
+                >
+                    {% if att_session.is_open %}--:--{% else %}00:00{% endif %}
+                </div>
+                <div class="small text-muted mt-1">Expires at {{ att_session.expires_at|pkt_time }}</div>
+            </div>
+
+            <!-- Close Session / Export -->
+            <div class="d-flex flex-wrap justify-content-center gap-2">
+                {% if att_session.status == 'active' %}
+                <form method="post" action="{{ url_for('teacher.close_session', session_id=att_session.id) }}" data-confirm="Close this attendance session immediately? Students will no longer be able to check in.">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-danger btn-sm">
+                        <i class="bi bi-stop-circle me-1"></i>Close Session Now
+                    </button>
+                </form>
+                {% endif %}
+                <a href="{{ url_for('teacher.export_reports_csv', session_id=att_session.id) }}" class="btn btn-success btn-sm">
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i>Export Session CSV
+                </a>
+                <a href="{{ url_for('teacher.manual_review', course_id=att_session.course_id) }}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-person-check me-1"></i>Manual Review
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Live Attendance List -->
+    <div class="col-lg-7">
+        <div class="card-clean mb-4">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-people-fill text-success me-2"></i>Marked Present</h2>
+                    <div class="small text-muted">Auto-updates every 5 seconds while session is open</div>
+                </div>
+                <span class="badge badge-soft-success fs-6" id="presentCounter">
+                    {{ records|length }} / {{ enrolled_students|length }}
+                </span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Roll No</th>
+                            <th>Student</th>
+                            <th>Marked At</th>
+                            <th>Verification</th>
+                        </tr>
+                    </thead>
+                    <tbody id="liveAttendanceBody">
+                        {% for r in records %}
+                        <tr>
+                            <td class="font-monospace fw-semibold">{{ r.student.student_roll_no or '—' }}</td>
+                            <td class="fw-semibold">{{ r.student.full_name }}</td>
+                            <td class="small text-muted">{{ r.marked_at|pkt_time }}</td>
+                            <td class="small text-muted">{{ r.verification_result }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center text-muted py-4">Waiting for students to check in...</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Not Yet Marked -->
+        <div class="card-clean">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-hourglass-split text-warning me-2"></i>Not Yet Marked</h2>
+                <span class="badge badge-soft-secondary" id="absentCounter">{{ absent_students|length }} students</span>
+            </div>
+            <div class="p-3" id="absentStudentsContainer">
+                {% if absent_students %}
+                <div class="d-flex flex-wrap gap-2">
+                    {% for st in absent_students %}
+                        <span class="badge bg-light text-dark border fw-normal px-2 py-2">
+                            <span class="font-monospace fw-semibold me-1">{{ st.student_roll_no or '' }}</span>{{ st.full_name }}
+                        </span>
+                    {% endfor %}
+                </div>
+                {% else %}
+                    <div class="small text-success fw-medium"><i class="bi bi-check-all me-1"></i>All enrolled students are marked present!</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const timerEl = document.getElementById("countdownTimer");
+    const statusBadge = document.getElementById("sessionStatusBadge");
+    const counterEl = document.getElementById("presentCounter");
+    const bodyEl = document.getElementById("liveAttendanceBody");
+    const absentCounterEl = document.getElementById("absentCounter");
+    const absentContainerEl = document.getElementById("absentStudentsContainer");
+    const liveUrl = timerEl?.dataset.liveUrl || "";
+    const sessionIsOpen = timerEl?.dataset.isOpen === "true";
+
+    let remaining = parseInt(timerEl?.dataset.remaining || "0", 10);
+
+    function formatTime(secs) {
+        const m = Math.floor(secs / 60);
+        const s = secs % 60;
+        return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function tick() {
+        if (!timerEl) return;
+        if (remaining <= 0) {
+            timerEl.textContent = "00:00";
+            timerEl.classList.remove("text-primary");
+            timerEl.classList.add("text-danger");
+            return;
+        }
+        timerEl.textContent = formatTime(remaining);
+        remaining -= 1;
+    }
+
+    tick();
+    const countdownInterval = setInterval(() => {
+        if (remaining > 0) {
+            tick();
+        } else {
+            tick();
+            clearInterval(countdownInterval);
+        }
+    }, 1000);
+
+    // Poll live attendance updates every 5 seconds while session is open
+    if (sessionIsOpen && liveUrl) {
+        async function refreshLive() {
+            try {
+                const res = await fetch(liveUrl);
+                if (!res.ok) return;
+                const data = await res.json();
+                remaining = data.remaining_seconds;
+                if (counterEl) counterEl.textContent = `${data.present_count} / ${data.enrolled_count}`;
+                if (statusBadge) {
+                    statusBadge.textContent = data.effective_status;
+                    statusBadge.className =
+                        "badge rounded-pill px-3 py-2 text-uppercase " +
+                        (data.effective_status === "active"
+                            ? "badge-soft-success"
+                            : data.effective_status === "expired"
+                            ? "badge-soft-warning"
+                            : "badge-soft-secondary");
+                }
+                if (bodyEl && data.records) {
+                    if (data.records.length === 0) {
+                        bodyEl.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Waiting for students to check in...</td></tr>';
+                    } else {
+                        bodyEl.innerHTML = data.records
+                            .map(
+                                (r) => `
+                                <tr>
+                                    <td class="font-monospace fw-semibold">${escapeHtml(r.roll_no)}</td>
+                                    <td class="fw-semibold">${escapeHtml(r.student_name)}</td>
+                                    <td class="small text-muted">${escapeHtml(r.marked_at)}</td>
+                                    <td class="small text-muted">${escapeHtml(r.verification_result)}</td>
+                                </tr>`
+                            )
+                            .join("");
+                    }
+                }
+                if (absentCounterEl && typeof data.absent_count === "number") {
+                    absentCounterEl.textContent = `${data.absent_count} students`;
+                }
+                if (absentContainerEl && Array.isArray(data.absent_students)) {
+                    if (data.absent_students.length === 0) {
+                        absentContainerEl.innerHTML =
+                            '<div class="small text-success fw-medium"><i class="bi bi-check-all me-1"></i>All enrolled students are marked present!</div>';
+                    } else {
+                        absentContainerEl.innerHTML =
+                            '<div class="d-flex flex-wrap gap-2">' +
+                            data.absent_students
+                                .map(
+                                    (st) => `
+                                    <span class="badge bg-light text-dark border fw-normal px-2 py-2">
+                                        <span class="font-monospace fw-semibold me-1">${escapeHtml(st.roll_no)}</span>${escapeHtml(st.student_name)}
+                                    </span>`
+                                )
+                                .join("") +
+                            "</div>";
+                    }
+                }
+            } catch (_) {}
+        }
+        setInterval(refreshLive, 5000);
+    }
+});
+</script>
+{% endblock %}

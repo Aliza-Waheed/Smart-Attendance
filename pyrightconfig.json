@@ -1,0 +1,12 @@
+{
+    "include": [
+        "smart_attendance"
+    ],
+    "venvPath": "smart_attendance",
+    "venv": "venv",
+    "extraPaths": [
+        "smart_attendance"
+    ],
+    "pythonPlatform": "Windows",
+    "reportMissingModuleSource": "none"
+}

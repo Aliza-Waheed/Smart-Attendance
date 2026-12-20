@@ -1,0 +1,26 @@
+# Virtual environments
+venv/
+.venv/
+smart_attendance/venv/
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Local SQLite database & private student biometric face captures
+smart_attendance/instance/attendance.db
+smart_attendance/instance/face_data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment secrets
+.env
+.env.*
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db

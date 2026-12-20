@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Teacher Dashboard{% endblock %}
+{% block page_title %}Teacher Dashboard{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Manage your assigned courses, launch QR attendance sessions, and monitor turnout</p>{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Assigned Courses</div>
+                <div class="stat-value">{{ stats.assigned_courses }}</div>
+                <div class="small text-muted mt-1">{{ stats.total_enrollments }} total enrollments</div>
+            </div>
+            <span class="stat-icon indigo"><i class="bi bi-journal-bookmark-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Total Sessions</div>
+                <div class="stat-value">{{ stats.total_sessions }}</div>
+                <div class="small text-muted mt-1">All time lectures</div>
+            </div>
+            <span class="stat-icon sky"><i class="bi bi-clock-history"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Active Sessions</div>
+                <div class="stat-value">{{ stats.active_sessions }}</div>
+                <div class="small text-success mt-1 fw-medium">Accepting check-ins</div>
+            </div>
+            <span class="stat-icon amber"><i class="bi bi-broadcast"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Attendance Recorded</div>
+                <div class="stat-value">{{ stats.total_records }}</div>
+                <div class="small text-muted mt-1">Verified check-ins</div>
+            </div>
+            <span class="stat-icon emerald"><i class="bi bi-patch-check-fill"></i></span>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Assigned Courses -->
+    <div class="col-lg-5">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-code me-2 text-primary"></i>Assigned Courses</h2>
+                <a href="{{ url_for('teacher.create_session') }}" class="btn btn-primary btn-sm">
+                    <i class="bi bi-plus-lg me-1"></i>Start Session
+                </a>
+            </div>
+            <div class="list-group list-group-flush">
+                {% for c in courses %}
+                <div class="list-group-item d-flex justify-content-between align-items-center py-3">
+                    <div>
+                        <span class="badge badge-soft-info mb-1">{{ c.course_code }}</span>
+                        <div class="fw-semibold">{{ c.course_name }}</div>
+                        <div class="small text-muted">{{ c.student_count }} enrolled students &bull; {{ c.sessions.count() }} sessions</div>
+                    </div>
+                    <a href="{{ url_for('teacher.create_session', course_id=c.id) }}" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-qr-code me-1"></i>New QR
+                    </a>
+                </div>
+                {% else %}
+                <div class="p-4 text-center text-muted small">
+                    No courses are assigned to your account yet. Contact the administrator.
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Sessions -->
+    <div class="col-lg-7">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-clock-history me-2 text-primary"></i>Recent Sessions</h2>
+                <a href="{{ url_for('teacher.sessions') }}" class="small fw-semibold text-decoration-none">View all &rarr;</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Course &amp; Title</th>
+                            <th>Code</th>
+                            <th>Present</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in recent_sessions %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ s.course.course_code }} — {{ s.title }}</div>
+                                <div class="small text-muted">{{ s.starts_at|pkt_short }}</div>
+                            </td>
+                            <td><code>{{ s.session_code }}</code></td>
+                            <td>{{ s.records.count() }} / {{ s.course.student_count }}</td>
+                            <td>
+                                {% if s.effective_status == 'active' %}
+                                    <span class="badge rounded-pill badge-soft-success">Active</span>
+                                {% elif s.effective_status == 'expired' %}
+                                    <span class="badge rounded-pill badge-soft-warning">Expired</span>
+                                {% else %}
+                                    <span class="badge rounded-pill badge-soft-secondary">Closed</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <a href="{{ url_for('teacher.session_detail', session_id=s.id) }}" class="btn btn-sm btn-outline-primary">Open</a>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="text-center text-muted py-4">You haven't created any attendance sessions yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

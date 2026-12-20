@@ -1,0 +1,15 @@
+{
+    "include": [
+        "app",
+        "tests",
+        "config.py",
+        "run.py"
+    ],
+    "venvPath": ".",
+    "venv": "venv",
+    "extraPaths": [
+        "."
+    ],
+    "pythonPlatform": "Windows",
+    "reportMissingModuleSource": "none"
+}
