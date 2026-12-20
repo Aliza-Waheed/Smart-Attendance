@@ -3,11 +3,11 @@ Comprehensive automated verification suite covering every test case in
 Section 12 of doc.md (AI-Based Smart Attendance Management System).
 """
 
-from datetime import timedelta
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from datetime import timedelta
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -20,7 +20,6 @@ from app.models import (
     AttendanceSession,
     CampusSettings,
     Course,
-    Enrollment,
     User,
     utc_now,
 )
@@ -90,6 +89,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
         # Create session as Bilal and ensure Ayesha cannot open it
         bilal = User.query.filter_by(email="bilal.ahmed@university.edu").first()
         cs305 = Course.query.filter_by(course_code="CS-305").first()
+        assert bilal is not None and cs305 is not None
         now = utc_now()
         bilal_session = AttendanceSession(
             course_id=cs305.id,
@@ -123,7 +123,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
         sara = User.query.filter_by(email="sara.iqbal@student.edu").first()
-        self.assertIsNotNone(sara)
+        assert sara is not None
 
         # Deactivate student -> cannot login
         self.client.post(f"/admin/students/{sara.id}/toggle-status", follow_redirects=True)
@@ -141,7 +141,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         tariq = User.query.filter_by(email="tariq@university.edu").first()
-        self.assertIsNotNone(tariq)
+        assert tariq is not None
 
         self.client.post(
             "/admin/courses/add",
@@ -153,7 +153,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         cv_course = Course.query.filter_by(course_code="CS-499").first()
-        self.assertIsNotNone(cv_course)
+        assert cv_course is not None
         self.assertEqual(cv_course.teacher_id, tariq.id)
 
     # 3. Complete Attendance Workflow Tests (Valid, Expired, Unenrolled, Face Mismatch, Outside Geofence, Duplicate, Missing Permissions)
@@ -161,6 +161,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
         # Step A: Teacher creates a live session for CS-401
         self.login("ayesha.khan@university.edu", "Teacher@123")
         cs401 = Course.query.filter_by(course_code="CS-401").first()
+        assert cs401 is not None
         res = self.client.post(
             "/teacher/sessions/create",
             data={
@@ -172,7 +173,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
         active_sess = AttendanceSession.query.filter_by(title="Lecture 02 — Search Agents").first()
-        self.assertIsNotNone(active_sess)
+        assert active_sess is not None
         self.assertTrue(active_sess.is_open)
 
         # QR PNG endpoint returns valid PNG
@@ -339,6 +340,7 @@ class SmartAttendanceTestCase(unittest.TestCase):
         # Case 7: Unenrolled course rejected (Ali is NOT enrolled in CS-305)
         bilal = User.query.filter_by(email="bilal.ahmed@university.edu").first()
         cs305 = Course.query.filter_by(course_code="CS-305").first()
+        assert bilal is not None and cs305 is not None
         now = utc_now()
         other_sess = AttendanceSession(
             course_id=cs305.id,
@@ -393,7 +395,9 @@ class SmartAttendanceTestCase(unittest.TestCase):
     def test_csv_report_filtering_and_isolation(self):
         # Create one real session + attendance record for Ali in CS-401
         cs401 = Course.query.filter_by(course_code="CS-401").first()
+        assert cs401 is not None
         ali = User.query.filter_by(email="ali.raza@student.edu").first()
+        assert ali is not None
         now = utc_now()
         sess = AttendanceSession(
             course_id=cs401.id,
@@ -486,12 +490,14 @@ class SmartAttendanceTestCase(unittest.TestCase):
             self.assertEqual(r.status_code, 200, f"Failed GET {path}")
 
         cs401 = Course.query.filter_by(course_code="CS-401").first()
+        assert cs401 is not None
         self.client.post(
             "/teacher/sessions/create",
             data={"course_id": str(cs401.id), "title": "Close Test", "duration_minutes": "10"},
             follow_redirects=True,
         )
         sess = AttendanceSession.query.filter_by(title="Close Test").first()
+        assert sess is not None
         live_res = self.client.get(f"/teacher/sessions/{sess.id}/live")
         self.assertEqual(live_res.status_code, 200)
         live_payload = live_res.get_json()

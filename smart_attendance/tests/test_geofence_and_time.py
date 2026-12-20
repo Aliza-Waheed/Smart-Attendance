@@ -4,11 +4,11 @@ Tests for:
   2. Pakistan Standard Time (Asia/Karachi, UTC+5) across dashboards, CSVs, date filters & session expiry
 """
 
-from datetime import datetime, timedelta
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -99,7 +99,7 @@ class GeofenceAndPKTTests(unittest.TestCase):
             enabled=True,
         )
         self.assertTrue(inside.passed)
-        self.assertIsNotNone(inside.distance_meters)
+        assert inside.distance_meters is not None
         self.assertGreater(inside.distance_meters, 90.0)
         self.assertLess(inside.distance_meters, 130.0)
         self.assertIn("inside campus boundary", inside.message.lower())
@@ -114,7 +114,7 @@ class GeofenceAndPKTTests(unittest.TestCase):
             enabled=True,
         )
         self.assertFalse(outside.passed)
-        self.assertIsNotNone(outside.distance_meters)
+        assert outside.distance_meters is not None
         self.assertGreater(outside.distance_meters, 500.0)
         self.assertIn("rejected", outside.message.lower())
 
@@ -176,14 +176,14 @@ class GeofenceAndPKTTests(unittest.TestCase):
         # 2026-12-19 20:30:00 UTC -> 2026-12-20 01:30:00 PKT (UTC+5)
         utc_dt = datetime(2026, 12, 19, 20, 30, 0)
         pkt_dt = to_pkt(utc_dt)
-        self.assertIsNotNone(pkt_dt)
+        assert pkt_dt is not None
         self.assertEqual(pkt_dt.tzinfo, PKT_TZ)
         self.assertEqual(pkt_dt.utcoffset(), timedelta(hours=5))
         self.assertEqual(format_pkt(utc_dt), "2026-12-20 01:30:00 PKT")
 
         # Date range for 2026-12-20 PKT must include 2026-12-19 20:30:00 UTC
         bounds = pkt_date_to_utc_range("2026-12-20")
-        self.assertIsNotNone(bounds)
+        assert bounds is not None
         start_utc, end_utc = bounds
         self.assertEqual(start_utc, datetime(2026, 12, 19, 19, 0, 0))
         self.assertEqual(end_utc, datetime(2026, 12, 20, 19, 0, 0))
@@ -192,6 +192,7 @@ class GeofenceAndPKTTests(unittest.TestCase):
     def test_pkt_displayed_on_dashboards_reports_and_csv(self):
         cs401 = Course.query.filter_by(course_code="CS-401").first()
         ali = User.query.filter_by(email="ali.raza@student.edu").first()
+        assert cs401 is not None and ali is not None
 
         # 2026-12-19 20:45:00 UTC == 2026-12-20 01:45:00 PKT
         marked_utc = datetime(2026, 12, 19, 20, 45, 0)
@@ -262,6 +263,7 @@ class GeofenceAndPKTTests(unittest.TestCase):
 
     def test_session_expiry_without_timezone_errors(self):
         cs401 = Course.query.filter_by(course_code="CS-401").first()
+        assert cs401 is not None
         now = utc_now()
 
         active_sess = AttendanceSession(

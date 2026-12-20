@@ -3,19 +3,18 @@ In-memory sliding-window login rate limiter to defend against brute-force attack
 Tracks failed attempts per (IP, normalized identifier) and per IP.
 """
 
-from collections import deque
 import threading
 import time
-from typing import Deque, Dict, Tuple
+from collections import deque
 
 
 class LoginRateLimiter:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._account_attempts: Dict[Tuple[str, str], Deque[float]] = {}
-        self._ip_attempts: Dict[str, Deque[float]] = {}
+        self._account_attempts: dict[tuple[str, str], deque[float]] = {}
+        self._ip_attempts: dict[str, deque[float]] = {}
 
-    def _prune(self, dq: Deque[float], cutoff: float) -> None:
+    def _prune(self, dq: deque[float], cutoff: float) -> None:
         while dq and dq[0] <= cutoff:
             dq.popleft()
 
@@ -26,7 +25,7 @@ class LoginRateLimiter:
         max_attempts: int = 5,
         window_seconds: int = 300,
         ip_max_attempts: int = 20,
-    ) -> Tuple[bool, int]:
+    ) -> tuple[bool, int]:
         """Return (is_blocked, retry_after_seconds)."""
         now = time.monotonic()
         cutoff = now - window_seconds

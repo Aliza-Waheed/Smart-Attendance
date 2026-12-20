@@ -8,11 +8,11 @@ Automated tests for:
      SQLite PRAGMA foreign_keys=ON, and zero exposed demo passwords on login page
 """
 
-from datetime import timedelta
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from datetime import timedelta
+from pathlib import Path
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -84,6 +84,7 @@ class SecurityAndAuditTests(unittest.TestCase):
         db.session.commit()
 
         cs401 = Course.query.filter_by(course_code="CS-401").first()
+        assert cs401 is not None
         now = utc_now()
         active_sess = AttendanceSession(
             course_id=cs401.id,
@@ -184,7 +185,7 @@ class SecurityAndAuditTests(unittest.TestCase):
 
         # Verify outside_campus recorded actual GPS distance and NO raw image data is stored
         outside_log = AttendanceAuditLog.query.filter_by(rejection_category="outside_campus").first()
-        self.assertIsNotNone(outside_log.distance_meters)
+        assert outside_log is not None and outside_log.distance_meters is not None
         self.assertGreater(outside_log.distance_meters, 1000.0)
         for log in logs:
             self.assertNotIn("data:image", log.reason)
@@ -206,6 +207,7 @@ class SecurityAndAuditTests(unittest.TestCase):
     def test_teacher_manual_review_and_cross_course_protection(self):
         cs401 = Course.query.filter_by(course_code="CS-401").first()  # Dr. Ayesha Khan
         ali = User.query.filter_by(email="ali.raza@student.edu").first()
+        assert cs401 is not None and ali is not None
         now = utc_now()
         sess = AttendanceSession(
             course_id=cs401.id,
@@ -275,7 +277,7 @@ class SecurityAndAuditTests(unittest.TestCase):
         self.assertIn(b"Manually approved attendance", ok_approve.data)
 
         rec = AttendanceRecord.query.filter_by(session_id=sess.id, student_id=ali.id).first()
-        self.assertIsNotNone(rec)
+        assert rec is not None
         self.assertIn("Manual approval by Dr. Ayesha Khan", rec.verification_result)
         self.assertIn("B-204", rec.verification_result)
 
@@ -286,7 +288,8 @@ class SecurityAndAuditTests(unittest.TestCase):
         manual_audit = AttendanceAuditLog.query.filter_by(
             event_type="manual_approval", session_id=sess.id, student_id=ali.id
         ).first()
-        self.assertIsNotNone(manual_audit)
+        assert manual_audit is not None
+        assert manual_audit.review_reason is not None
         self.assertIn("B-204", manual_audit.review_reason)
 
     # 3. Security Improvements tests

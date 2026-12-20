@@ -16,22 +16,23 @@ Architecture:
   photo spoofing can still affect verification; advanced liveness anti-spoofing is future work.
 """
 
-from dataclasses import dataclass
 import base64
-from io import BytesIO
+import binascii
 import json
-from pathlib import Path
 import threading
-from typing import List, Optional, Tuple
+from collections.abc import Sequence
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 try:
     import cv2
     import numpy as np
 
     _HAS_OPENCV = True
-except Exception:
+except ImportError:
     cv2 = None  # type: ignore[assignment]
     np = None  # type: ignore[assignment]
     _HAS_OPENCV = False
@@ -42,15 +43,15 @@ YUNET_FILENAME = "face_detection_yunet_2023mar.onnx"
 SFACE_FILENAME = "face_recognition_sface_2021dec.onnx"
 
 _MODEL_LOCK = threading.Lock()
-_CACHED_SFACE_PATH: Optional[str] = None
+_CACHED_SFACE_PATH: str | None = None
 _CACHED_SFACE_RECOGNIZER = None
 
 
 @dataclass
 class FaceEnrollmentResult:
     success: bool
-    encoding_json: Optional[str]
-    saved_path: Optional[str]
+    encoding_json: str | None
+    saved_path: str | None
     samples_used: int
     engine: str
     message: str
@@ -65,13 +66,17 @@ class FaceVerificationResult:
     message: str
 
 
-def _ensure_opencv_ready(models_dir: Optional[str | Path] = None) -> Tuple[Optional[Path], Optional[Path], Optional[str]]:
+def _ensure_opencv_ready(
+    models_dir: str | Path | None = None,
+) -> tuple[Path | None, Path | None, str | None]:
     if not _HAS_OPENCV or cv2 is None or np is None:
         return (
             None,
             None,
-            "OpenCV (opencv-contrib-python) is not installed in the active Python environment. "
-            "Run the app using smart_attendance\\venv\\Scripts\\python.exe.",
+            (
+                "OpenCV (opencv-contrib-python) is not installed in the active Python environment. "
+                "Run the app using smart_attendance\\venv\\Scripts\\python.exe."
+            ),
         )
 
     base = Path(models_dir) if models_dir else DEFAULT_MODELS_DIR
@@ -89,6 +94,7 @@ def _ensure_opencv_ready(models_dir: Optional[str | Path] = None) -> Tuple[Optio
 
 def _get_sface_recognizer(sface_path: Path):
     global _CACHED_SFACE_PATH, _CACHED_SFACE_RECOGNIZER
+    assert cv2 is not None
     path_str = str(sface_path)
     with _MODEL_LOCK:
         if _CACHED_SFACE_RECOGNIZER is None or _CACHED_SFACE_PATH != path_str:
@@ -149,7 +155,7 @@ def _detect_single_face_yunet(bgr_img, yunet_path: Path):
     valid_faces = []
     if raw_faces is not None and len(raw_faces) > 0:
         for row in raw_faces:
-            fx, fy, fw, fh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+            fw, fh = float(row[2]), float(row[3])
             score = float(row[14])
             if score >= 0.72 and fw >= 45 and fh >= 45:
                 valid_faces.append(row)
@@ -163,8 +169,10 @@ def _detect_single_face_yunet(bgr_img, yunet_path: Path):
     if len(valid_faces) > 1:
         return (
             None,
-            f"Multiple faces detected ({len(valid_faces)} faces in frame). "
-            "Only one student should be visible during capture.",
+            (
+                f"Multiple faces detected ({len(valid_faces)} faces in frame). "
+                "Only one student should be visible during capture."
+            ),
         )
 
     face_row = valid_faces[0].copy()
@@ -211,10 +219,10 @@ def _extract_sface_embedding(bgr_img, face_row, sface_path: Path):
 
 
 def enroll_face_images(
-    images: List[str | bytes],
+    images: Sequence[str | bytes],
     student_id: int,
     storage_dir: str | Path,
-    models_dir: Optional[str | Path] = None,
+    models_dir: str | Path | None = None,
 ) -> FaceEnrollmentResult:
     """
     Enroll a student from 1..3 live webcam captures using OpenCV YuNet + SFace.
@@ -251,7 +259,7 @@ def enroll_face_images(
     for idx, raw_img in enumerate(images, start=1):
         try:
             bgr = _decode_bgr_image(raw_img)
-        except Exception:
+        except (ValueError, TypeError, OSError, binascii.Error, UnidentifiedImageError):
             return FaceEnrollmentResult(
                 success=False,
                 encoding_json=None,
@@ -329,11 +337,11 @@ def enroll_face_images(
 
 
 def verify_face_image(
-    live_image: Optional[str | bytes],
-    stored_encoding_json: Optional[str],
+    live_image: str | bytes | None,
+    stored_encoding_json: str | None,
     threshold: float = 0.40,
     enabled: bool = True,
-    models_dir: Optional[str | Path] = None,
+    models_dir: str | Path | None = None,
 ) -> FaceVerificationResult:
     """
     Verify a live webcam capture against a student's stored 128-D SFace embedding.
@@ -391,7 +399,7 @@ def verify_face_image(
                 message="Legacy face profile detected. Please re-enroll your face to update your biometric profile.",
             )
         enrolled_emb = np.asarray(stored_data["embedding"], dtype=np.float32).reshape(1, -1)
-    except Exception:
+    except (ValueError, TypeError, KeyError):
         return FaceVerificationResult(
             passed=False,
             confidence=0.0,
@@ -402,7 +410,7 @@ def verify_face_image(
 
     try:
         bgr = _decode_bgr_image(live_image)
-    except Exception:
+    except (ValueError, TypeError, OSError, binascii.Error, UnidentifiedImageError):
         return FaceVerificationResult(
             passed=False,
             confidence=0.0,

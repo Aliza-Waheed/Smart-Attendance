@@ -2,7 +2,15 @@ import csv
 from io import StringIO
 from pathlib import Path
 
-from flask import Response, current_app, flash, redirect, render_template, request, url_for
+from flask import (
+    Response,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from sqlalchemy import or_
 
 from app.admin import admin_bp

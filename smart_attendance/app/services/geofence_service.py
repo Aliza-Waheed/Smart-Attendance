@@ -1,6 +1,5 @@
-from dataclasses import dataclass
 import math
-from typing import Optional
+from dataclasses import dataclass
 
 EARTH_RADIUS_METERS = 6_371_000.0
 
@@ -8,7 +7,7 @@ EARTH_RADIUS_METERS = 6_371_000.0
 @dataclass
 class GeofenceResult:
     passed: bool
-    distance_meters: Optional[float]
+    distance_meters: float | None
     radius_meters: float
     message: str
 
@@ -29,10 +28,10 @@ def calculate_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float
 
 
 def verify_geofence(
-    student_lat: Optional[float],
-    student_lon: Optional[float],
-    campus_lat: Optional[float],
-    campus_lon: Optional[float],
+    student_lat: float | str | None,
+    student_lon: float | str | None,
+    campus_lat: float | None,
+    campus_lon: float | None,
     radius_meters: float,
     enabled: bool = True,
 ) -> GeofenceResult:

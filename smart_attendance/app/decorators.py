@@ -1,5 +1,5 @@
-from functools import wraps
 import secrets
+from functools import wraps
 
 from flask import abort, current_app, flash, redirect, request, session, url_for
 from flask_login import current_user, login_required, logout_user

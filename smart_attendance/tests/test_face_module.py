@@ -9,11 +9,11 @@ Tests:
 """
 
 import base64
-from io import BytesIO
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance
 
@@ -71,7 +71,8 @@ class FaceModuleTests(unittest.TestCase):
             self.assertTrue(enroll_res.success, enroll_res.message)
             self.assertEqual(enroll_res.engine, "opencv-yunet-sface")
             self.assertEqual(enroll_res.samples_used, 2)
-            self.assertIsNotNone(enroll_res.encoding_json)
+            assert enroll_res.encoding_json is not None
+            assert enroll_res.saved_path is not None
             self.assertTrue(Path(enroll_res.saved_path).exists())
 
             # Same person with different brightness and slight zoom must pass

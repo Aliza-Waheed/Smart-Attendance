@@ -1,7 +1,8 @@
-from pathlib import Path
 import sqlite3
+from pathlib import Path
 
 import click
+from config import Config
 from flask import Flask, render_template
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
@@ -11,7 +12,6 @@ from app.extensions import db, login_manager
 from app.models import CampusSettings
 from app.seed import seed_initial_data
 from app.time_utils import format_pkt, pkt_now
-from config import Config
 
 
 @event.listens_for(Engine, "connect")

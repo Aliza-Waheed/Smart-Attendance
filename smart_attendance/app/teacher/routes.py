@@ -2,7 +2,16 @@ import csv
 from datetime import timedelta
 from io import StringIO
 
-from flask import Response, abort, flash, jsonify, redirect, render_template, request, url_for
+from flask import (
+    Response,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from flask_login import current_user
 
 from app.decorators import role_required
@@ -16,7 +25,11 @@ from app.models import (
     User,
     utc_now,
 )
-from app.services.qr_service import generate_qr_base64, generate_qr_png_bytes, generate_session_code
+from app.services.qr_service import (
+    generate_qr_base64,
+    generate_qr_png_bytes,
+    generate_session_code,
+)
 from app.teacher import teacher_bp
 from app.time_utils import format_pkt, pkt_date_to_utc_range, pkt_now
 

@@ -9,8 +9,7 @@ Storage convention:
   filters convert transparently to/from `Asia/Karachi` (PKT, UTC+5).
 """
 
-from datetime import datetime, timedelta, timezone
-from typing import Optional, Tuple
+from datetime import UTC, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
@@ -21,7 +20,7 @@ except ZoneInfoNotFoundError:
 
 def utc_now() -> datetime:
     """Return timezone-naive UTC datetime for consistent SQLite storage & expiry math."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def pkt_now() -> datetime:
@@ -29,16 +28,16 @@ def pkt_now() -> datetime:
     return datetime.now(PKT_TZ)
 
 
-def to_pkt(dt: Optional[datetime]) -> Optional[datetime]:
+def to_pkt(dt: datetime | None) -> datetime | None:
     """Convert a naive UTC (or aware) datetime to Asia/Karachi (PKT, UTC+5)."""
     if dt is None:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.astimezone(PKT_TZ)
 
 
-def format_pkt(dt: Optional[datetime], fmt: str = "%Y-%m-%d %H:%M:%S PKT") -> str:
+def format_pkt(dt: datetime | None, fmt: str = "%Y-%m-%d %H:%M:%S PKT") -> str:
     """Format a UTC datetime string in Pakistan Standard Time."""
     pkt_dt = to_pkt(dt)
     if pkt_dt is None:
@@ -46,7 +45,7 @@ def format_pkt(dt: Optional[datetime], fmt: str = "%Y-%m-%d %H:%M:%S PKT") -> st
     return pkt_dt.strftime(fmt)
 
 
-def pkt_date_to_utc_range(date_str: str) -> Optional[Tuple[datetime, datetime]]:
+def pkt_date_to_utc_range(date_str: str) -> tuple[datetime, datetime] | None:
     """
     Convert a Pakistan local calendar date ('YYYY-MM-DD') into exact naive UTC
     [start_utc, end_utc) bounds for SQLite range queries.
@@ -58,6 +57,6 @@ def pkt_date_to_utc_range(date_str: str) -> Optional[Tuple[datetime, datetime]]:
 
     start_pkt = local_day.replace(tzinfo=PKT_TZ)
     end_pkt = (local_day + timedelta(days=1)).replace(tzinfo=PKT_TZ)
-    start_utc = start_pkt.astimezone(timezone.utc).replace(tzinfo=None)
-    end_utc = end_pkt.astimezone(timezone.utc).replace(tzinfo=None)
+    start_utc = start_pkt.astimezone(UTC).replace(tzinfo=None)
+    end_utc = end_pkt.astimezone(UTC).replace(tzinfo=None)
     return start_utc, end_utc

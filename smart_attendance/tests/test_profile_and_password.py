@@ -7,11 +7,11 @@ Automated tests for:
   4. CSRF protection enforcement on /change-password POST
 """
 
-from pathlib import Path
 import re
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -76,6 +76,7 @@ class ProfileAndChangePasswordTests(unittest.TestCase):
 
         # After enrolling face profile, status updates to Enrolled
         ali = User.query.filter_by(email="ali.raza@student.edu").first()
+        assert ali is not None
         db.session.add(
             FaceProfile(
                 student_id=ali.id,
@@ -124,6 +125,7 @@ class ProfileAndChangePasswordTests(unittest.TestCase):
     def test_change_password_rejects_wrong_current_mismatch_and_weak(self):
         self.login("ali.raza@student.edu", "Student@123")
         ali = User.query.filter_by(email="ali.raza@student.edu").first()
+        assert ali is not None
         original_hash = ali.password_hash
 
         # Wrong current password
@@ -208,6 +210,7 @@ class ProfileAndChangePasswordTests(unittest.TestCase):
 
             # Stored password must be hashed, not plaintext
             user = User.query.filter_by(email=email).first()
+            assert user is not None
             self.assertNotEqual(user.password_hash, new_pw)
             self.assertTrue(user.check_password(new_pw))
             self.assertFalse(user.check_password(old_pw))
@@ -229,7 +232,7 @@ class ProfileAndChangePasswordTests(unittest.TestCase):
             # Fetch login page to get CSRF token
             login_page = self.client.get("/login").data.decode("utf-8")
             m = re.search(r'name="csrf_token"\s+value="([^"]+)"', login_page)
-            self.assertIsNotNone(m)
+            assert m is not None
             csrf_token = m.group(1)
 
             self.client.post(

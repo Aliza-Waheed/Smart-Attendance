@@ -1,8 +1,9 @@
 import base64
-from io import BytesIO
 import secrets
+from io import BytesIO
 
 import qrcode
+from qrcode.constants import ERROR_CORRECT_M
 
 # Exclude visually ambiguous characters (0, O, 1, I, L)
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -18,7 +19,7 @@ def generate_qr_png_bytes(payload: str) -> bytes:
     """Render a high-contrast QR code image as PNG bytes."""
     qr = qrcode.QRCode(
         version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        error_correction=ERROR_CORRECT_M,
         box_size=10,
         border=3,
     )
@@ -26,7 +27,7 @@ def generate_qr_png_bytes(payload: str) -> bytes:
     qr.make(fit=True)
     img = qr.make_image(fill_color="#0f172a", back_color="#ffffff")
     buffer = BytesIO()
-    img.save(buffer, format="PNG")
+    img.get_image().save(buffer, format="PNG")
     return buffer.getvalue()
 
 

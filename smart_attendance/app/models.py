@@ -62,7 +62,7 @@ class User(BaseModel, UserMixin):
         return check_password_hash(self.password_hash, password)
 
     @property
-    def is_active(self) -> bool:
+    def is_active(self) -> bool:  # type: ignore[override]
         return self.status == "active"
 
     @property
@@ -337,7 +337,8 @@ class AttendanceAuditLog(BaseModel):
             "geofence_unconfigured": "Geofence Unconfigured",
             "manual_approval": "Manual Approval",
         }
-        return labels.get(self.rejection_category, self.rejection_category.replace("_", " ").title())
+        category = self.rejection_category or ""
+        return labels.get(category, category.replace("_", " ").title())
 
     def __repr__(self) -> str:
         return f"<AttendanceAuditLog {self.id} {self.event_type}:{self.rejection_category}>"
