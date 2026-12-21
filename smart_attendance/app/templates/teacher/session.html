@@ -10,8 +10,8 @@
         <div class="card-clean p-4 text-center">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <span class="small fw-semibold text-muted">SESSION STATUS</span>
-                <span id="sessionStatusBadge" class="badge rounded-pill {% if att_session.effective_status == 'active' %}badge-soft-success{% elif att_session.effective_status == 'expired' %}badge-soft-warning{% else %}badge-soft-secondary{% endif %} px-3 py-2 text-uppercase">
-                    {{ att_session.effective_status }}
+                <span id="sessionStatusBadge" class="badge rounded-pill {% if att_session.effective_status == 'active' %}badge-soft-success{% elif att_session.effective_status in ('paused', 'expired') %}badge-soft-warning{% else %}badge-soft-secondary{% endif %} px-3 py-2 text-uppercase">
+                    {% if att_session.effective_status == 'active' %}Allowed / Open{% elif att_session.effective_status == 'paused' %}Paused (Not Allowed){% else %}{{ att_session.effective_status }}{% endif %}
                 </span>
             </div>
 
@@ -48,13 +48,30 @@
                 <div class="small text-muted mt-1">Expires at {{ att_session.expires_at|pkt_time }}</div>
             </div>
 
-            <!-- Close Session / Export -->
+            <!-- Teacher Approval Controls: Allow / Stop / Close / Export -->
             <div class="d-flex flex-wrap justify-content-center gap-2">
+                {% if att_session.status == 'active' and not att_session.is_expired %}
+                    {% if att_session.is_allowed %}
+                    <form method="post" action="{{ url_for('teacher.stop_session', session_id=att_session.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-warning btn-sm">
+                            <i class="bi bi-pause-circle me-1"></i>Stop / Pause Attendance
+                        </button>
+                    </form>
+                    {% else %}
+                    <form method="post" action="{{ url_for('teacher.allow_session', session_id=att_session.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-success btn-sm">
+                            <i class="bi bi-check2-circle me-1"></i>Allow Attendance
+                        </button>
+                    </form>
+                    {% endif %}
+                {% endif %}
                 {% if att_session.status == 'active' %}
                 <form method="post" action="{{ url_for('teacher.close_session', session_id=att_session.id) }}" data-confirm="Close this attendance session immediately? Students will no longer be able to check in.">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-danger btn-sm">
-                        <i class="bi bi-stop-circle me-1"></i>Close Session Now
+                        <i class="bi bi-stop-circle me-1"></i>Close Session
                     </button>
                 </form>
                 {% endif %}

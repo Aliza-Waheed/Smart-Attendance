@@ -93,20 +93,32 @@ def seed_initial_data(app_config=None, include_demo_data: bool = True) -> dict:
             course_code="CS-305",
             teacher_id=teacher2.id,
         )
-        db.session.add_all([course1, course2, course3])
+        course4 = Course(
+            course_name="Machine Learning",
+            course_code="CS-410",
+            teacher_id=teacher1.id,
+        )
+        course5 = Course(
+            course_name="Computer Vision",
+            course_code="CS-420",
+            teacher_id=teacher2.id,
+        )
+        db.session.add_all([course1, course2, course3, course4, course5])
         db.session.flush()
-        summary["created_courses"] += 3
+        summary["created_courses"] += 5
 
-        # Enroll students
+        # Enroll students across subjects
         for s in students:
             db.session.add(Enrollment(student_id=s.id, course_id=course1.id))
-            summary["created_enrollments"] += 1
+            db.session.add(Enrollment(student_id=s.id, course_id=course4.id))
+            summary["created_enrollments"] += 2
         for s in students[:3]:
             db.session.add(Enrollment(student_id=s.id, course_id=course2.id))
             summary["created_enrollments"] += 1
         for s in students[1:]:
             db.session.add(Enrollment(student_id=s.id, course_id=course3.id))
-            summary["created_enrollments"] += 1
+            db.session.add(Enrollment(student_id=s.id, course_id=course5.id))
+            summary["created_enrollments"] += 2
 
     db.session.commit()
     return summary

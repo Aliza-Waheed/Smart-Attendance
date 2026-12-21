@@ -6,6 +6,8 @@
  *   Step 4: Submit to /attendance/submit and display detailed verification breakdown
  */
 document.addEventListener("DOMContentLoaded", () => {
+    const subjectSelect = document.getElementById("subjectSelect");
+    const subjectStatusBox = document.getElementById("subjectStatusBox");
     const codeInput = document.getElementById("sessionCodeInput");
     const validateCodeBtn = document.getElementById("validateCodeBtn");
     const codeStatusBox = document.getElementById("codeStatusBox");
@@ -116,9 +118,56 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // Step 1A: Check Teacher Approval status when student selects a subject
+    async function checkSelectedSubjectStatus() {
+        if (!subjectSelect || !subjectStatusBox) return;
+        const courseId = subjectSelect.value;
+        if (!courseId) {
+            subjectStatusBox.innerHTML = "";
+            return;
+        }
+        subjectStatusBox.innerHTML =
+            '<div class="small text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Checking if teacher has allowed attendance...</div>';
+        try {
+            const res = await fetch(`/attendance/subject-status/${encodeURIComponent(courseId)}`);
+            const data = await res.json();
+            if (data.status === "active") {
+                subjectStatusBox.innerHTML = `
+                    <div class="alert alert-success py-2 px-3 small mb-0">
+                        <i class="bi bi-check-circle-fill me-1"></i>${escapeHtml(data.message)}
+                    </div>`;
+            } else if (data.status === "marked") {
+                subjectStatusBox.innerHTML = `
+                    <div class="alert alert-info py-2 px-3 small mb-0">
+                        <i class="bi bi-patch-check-fill me-1"></i>${escapeHtml(data.message)}
+                    </div>`;
+            } else {
+                subjectStatusBox.innerHTML = `
+                    <div class="alert alert-warning py-2 px-3 small mb-0">
+                        <i class="bi bi-pause-circle-fill me-1"></i>${escapeHtml(data.message)}
+                    </div>`;
+            }
+        } catch (_) {
+            subjectStatusBox.innerHTML = "";
+        }
+    }
+
+    if (subjectSelect) {
+        subjectSelect.addEventListener("change", checkSelectedSubjectStatus);
+        if (subjectSelect.value) {
+            checkSelectedSubjectStatus();
+        }
+    }
+
     // Step 1B: Pre-validate session code
     if (validateCodeBtn) {
         validateCodeBtn.addEventListener("click", async () => {
+            const courseId = subjectSelect ? subjectSelect.value : "";
+            if (subjectSelect && !courseId) {
+                codeStatusBox.innerHTML =
+                    '<div class="alert alert-warning py-2 px-3 small mb-0">Please select your subject first before verifying the code.</div>';
+                return;
+            }
             const code = (codeInput.value || "").trim().toUpperCase();
             codeInput.value = code;
             if (!code) {
@@ -135,7 +184,10 @@ document.addEventListener("DOMContentLoaded", () => {
                         "Content-Type": "application/json",
                         "X-CSRF-Token": getCsrfToken(),
                     },
-                    body: JSON.stringify({ session_code: code }),
+                    body: JSON.stringify({
+                        session_code: code,
+                        course_id: courseId ? parseInt(courseId, 10) : null,
+                    }),
                 });
                 const data = await res.json();
                 if (data.valid) {
@@ -259,6 +311,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // Step 4: Final Attendance Submission
     if (submitBtn) {
         submitBtn.addEventListener("click", async () => {
+            const courseId = subjectSelect ? subjectSelect.value : "";
+            if (subjectSelect && !courseId) {
+                renderResult(false, "Please select the relevant subject in Step 1 first.", null);
+                return;
+            }
             const code = (codeInput.value || "").trim().toUpperCase();
             if (!code) {
                 renderResult(false, "Please enter or scan an attendance session code first.", null);
@@ -294,6 +351,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         "X-CSRF-Token": getCsrfToken(),
                     },
                     body: JSON.stringify({
+                        course_id: courseId ? parseInt(courseId, 10) : null,
                         session_code: code,
                         face_image: capturedFaceDataUrl,
                         latitude: studentLat,

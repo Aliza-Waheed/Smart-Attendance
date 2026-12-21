@@ -160,6 +160,7 @@ class AttendanceSession(BaseModel):
     starts_at = db.Column(db.DateTime, nullable=False, default=utc_now)
     expires_at = db.Column(db.DateTime, nullable=False)
     status = db.Column(db.String(20), nullable=False, default="active")  # active, closed
+    is_allowed = db.Column(db.Boolean, nullable=False, default=True)  # teacher approval gate
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
     course = db.relationship("Course", back_populates="sessions")
@@ -179,7 +180,7 @@ class AttendanceSession(BaseModel):
 
     @property
     def is_open(self) -> bool:
-        return self.status == "active" and not self.is_expired
+        return self.status == "active" and bool(self.is_allowed) and not self.is_expired
 
     @property
     def effective_status(self) -> str:
@@ -187,6 +188,8 @@ class AttendanceSession(BaseModel):
             return "closed"
         if self.is_expired:
             return "expired"
+        if not self.is_allowed:
+            return "paused"
         return "active"
 
     @property
@@ -325,6 +328,8 @@ class AttendanceAuditLog(BaseModel):
             "invalid_code": "Invalid Code",
             "expired_code": "Expired QR/Code",
             "closed_session": "Closed Session",
+            "teacher_not_allowed": "Teacher Not Allowed",
+            "subject_mismatch": "Subject Mismatch",
             "not_enrolled": "Not Enrolled",
             "duplicate": "Duplicate Attempt",
             "no_face": "No Face Detected",

@@ -99,7 +99,7 @@
                 {% if item.already_marked %}
                     <span class="badge rounded-pill badge-soft-success px-3 py-2"><i class="bi bi-check2 me-1"></i>Marked</span>
                 {% else %}
-                    <a href="{{ url_for('student.mark_attendance') }}" class="btn btn-primary btn-sm">Check In</a>
+                    <a href="{{ url_for('student.mark_attendance', course_id=item.session.course_id) }}" class="btn btn-primary btn-sm">Check In</a>
                 {% endif %}
             </div>
         </div>
@@ -109,38 +109,55 @@
 {% endif %}
 
 <div class="row g-4">
-    <!-- Enrolled Courses & Percentages -->
+    <!-- Enrolled Subjects & Subject-Wise Percentages -->
     <div class="col-lg-6">
         <div class="card-clean h-100">
             <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-                <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-check text-primary me-2"></i>Course Attendance Summary</h2>
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-check text-primary me-2"></i>Subject-Wise Attendance Summary</h2>
             </div>
             <div class="p-3">
                 {% for item in course_summary %}
                 <div class="mb-3 pb-3 {% if not loop.last %}border-bottom{% endif %}">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
                         <div>
                             <span class="badge badge-soft-info me-1">{{ item.course.course_code }}</span>
                             <span class="fw-semibold">{{ item.course.course_name }}</span>
                         </div>
-                        <span class="fw-bold {% if item.percentage >= 75 %}text-success{% else %}text-danger{% endif %}">{{ item.percentage }}%</span>
+                        <span class="fw-bold {% if item.total_sessions == 0 %}text-muted{% elif item.percentage >= 75 %}text-success{% else %}text-danger{% endif %}">{{ item.percentage }}%</span>
                     </div>
                     <div class="progress" style="height: 8px;">
                         <div
-                            class="progress-bar {% if item.percentage >= 75 %}bg-success{% else %}bg-danger{% endif %}"
+                            class="progress-bar {% if item.total_sessions == 0 %}bg-secondary{% elif item.percentage >= 75 %}bg-success{% else %}bg-danger{% endif %}"
                             data-progress="{{ item.percentage }}"
                         ></div>
                     </div>
-                    <div class="small text-muted mt-1">{{ item.present_count }} / {{ item.total_sessions }} sessions attended</div>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 small">
+                        <span class="text-muted">
+                            Total: <strong>{{ item.total_sessions }}</strong> &bull;
+                            <span class="text-success fw-semibold">Present: {{ item.present_count }}</span> &bull;
+                            <span class="text-danger fw-semibold">Absent: {{ item.absent_count }}</span>
+                        </span>
+                        {% if item.open_session %}
+                            {% if item.already_marked_open %}
+                                <span class="badge rounded-pill badge-soft-success">Marked Present</span>
+                            {% else %}
+                                <a href="{{ url_for('student.mark_attendance', course_id=item.course.id) }}" class="badge rounded-pill badge-soft-info text-decoration-none">
+                                    <i class="bi bi-broadcast me-1"></i>Allowed — Mark Now
+                                </a>
+                            {% endif %}
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-secondary">Waiting for Teacher</span>
+                        {% endif %}
+                    </div>
                 </div>
                 {% else %}
-                <div class="text-center text-muted py-4 small">You are not enrolled in any courses yet.</div>
+                <div class="text-center text-muted py-4 small">You are not enrolled in any subjects yet.</div>
                 {% endfor %}
             </div>
         </div>
     </div>
 
-    <!-- Recent Attendance History -->
+    <!-- Subject-Wise Present / Absent Attendance History -->
     <div class="col-lg-6">
         <div class="card-clean h-100">
             <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
@@ -151,23 +168,32 @@
                 <table class="table table-modern">
                     <thead>
                         <tr>
-                            <th>Course</th>
+                            <th>Subject &amp; Session</th>
                             <th>Date (PKT)</th>
                             <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for r in recent_records %}
+                        {% for item in session_history %}
                         <tr>
                             <td>
-                                <div class="fw-semibold">{{ r.session.course.course_code }}</div>
-                                <div class="small text-muted">{{ r.session.title }}</div>
+                                <span class="badge badge-soft-info">{{ item.course.course_code }}</span>
+                                <span class="fw-semibold ms-1">{{ item.course.course_name }}</span>
+                                <div class="small text-muted">{{ item.session.title }}</div>
                             </td>
-                            <td class="small text-muted">{{ r.marked_at|pkt_short }}</td>
-                            <td><span class="badge rounded-pill badge-soft-success text-capitalize">{{ r.status }}</span></td>
+                            <td class="small text-muted text-nowrap">{{ item.timestamp|pkt_short }}</td>
+                            <td>
+                                {% if item.status == 'present' %}
+                                    <span class="badge rounded-pill badge-soft-success">Present</span>
+                                {% elif item.status == 'open' %}
+                                    <a href="{{ url_for('student.mark_attendance', course_id=item.course.id) }}" class="badge rounded-pill badge-soft-warning text-decoration-none">Open</a>
+                                {% else %}
+                                    <span class="badge rounded-pill badge-soft-danger">Absent</span>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="3" class="text-center text-muted py-4">No attendance records yet.</td></tr>
+                        <tr><td colspan="3" class="text-center text-muted py-4">No class sessions held yet for your subjects.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

@@ -39,6 +39,60 @@
     </form>
 </div>
 
+<!-- Subject-Wise Student Attendance Summary -->
+<div class="card-clean mb-4">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Subject-Wise Attendance Summary</h2>
+            <div class="small text-muted">Total classes, present classes, absent classes, and attendance percentage per student per subject</div>
+        </div>
+        <a
+            href="{{ url_for('teacher.export_subject_summary_csv', course_id=filters.course_id or '') }}"
+            class="btn btn-outline-success btn-sm"
+        >
+            <i class="bi bi-download me-1"></i>Export Subject Summary CSV
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Subject</th>
+                    <th>Student</th>
+                    <th>Total Classes</th>
+                    <th>Present</th>
+                    <th>Absent</th>
+                    <th>Attendance %</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in subject_summary %}
+                <tr>
+                    <td>
+                        <span class="badge badge-soft-info">{{ row.course.course_code }}</span>
+                        <span class="fw-semibold ms-1">{{ row.course.course_name }}</span>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ row.student.full_name }}</div>
+                        <div class="small text-muted">{{ row.student.student_roll_no or row.student.email }}</div>
+                    </td>
+                    <td class="fw-semibold">{{ row.total_classes }}</td>
+                    <td><span class="badge rounded-pill badge-soft-success">{{ row.present_classes }}</span></td>
+                    <td><span class="badge rounded-pill badge-soft-danger">{{ row.absent_classes }}</span></td>
+                    <td>
+                        <span class="fw-bold {% if row.total_classes == 0 %}text-muted{% elif row.attendance_percentage >= 75 %}text-success{% else %}text-danger{% endif %}">
+                            {{ row.attendance_percentage }}%
+                        </span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">No enrolled students found for the selected subject.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="card-clean">
     <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
         <span class="small fw-semibold">Records Found: <span class="badge badge-soft-info ms-1">{{ records|length }}</span></span>

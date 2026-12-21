@@ -121,16 +121,35 @@ def create_app(config_class=Config) -> Flask:
         """Non-destructively add new columns to existing SQLite tables if missing."""
         if not str(app.config.get("SQLALCHEMY_DATABASE_URI", "")).startswith("sqlite"):
             return
-        cols = [row[1] for row in db.session.execute(text("PRAGMA table_info(users)")).fetchall()]
-        if cols and "department" not in cols:
+        user_cols = [
+            row[1] for row in db.session.execute(text("PRAGMA table_info(users)")).fetchall()
+        ]
+        if user_cols and "department" not in user_cols:
             db.session.execute(
-                text("ALTER TABLE users ADD COLUMN department VARCHAR(120) DEFAULT 'Computer Science'")
+                text(
+                    "ALTER TABLE users ADD COLUMN department VARCHAR(120) DEFAULT 'Computer Science'"
+                )
             )
             db.session.execute(
-                text("UPDATE users SET department = 'Administration' WHERE role = 'admin' AND department IS NULL")
+                text(
+                    "UPDATE users SET department = 'Administration' "
+                    "WHERE role = 'admin' AND department IS NULL"
+                )
             )
             db.session.execute(
                 text("UPDATE users SET department = 'Computer Science' WHERE department IS NULL")
+            )
+            db.session.commit()
+
+        sess_cols = [
+            row[1]
+            for row in db.session.execute(
+                text("PRAGMA table_info(attendance_sessions)")
+            ).fetchall()
+        ]
+        if sess_cols and "is_allowed" not in sess_cols:
+            db.session.execute(
+                text("ALTER TABLE attendance_sessions ADD COLUMN is_allowed BOOLEAN NOT NULL DEFAULT 1")
             )
             db.session.commit()
 

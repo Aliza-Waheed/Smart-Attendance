@@ -32,12 +32,29 @@
 {% endif %}
 
 <div class="row g-4">
-    <!-- Step 1: QR Scanner / Manual Code -->
+    <!-- Step 1: Select Subject + QR Scanner / Manual Code -->
     <div class="col-lg-6">
         <div class="card-clean p-4 mb-4">
             <div class="d-flex align-items-center gap-2 mb-3">
                 <span class="step-badge">1</span>
-                <h2 class="h6 fw-bold mb-0">Session QR Scan or Manual Code</h2>
+                <h2 class="h6 fw-bold mb-0">Select Subject &amp; Session QR / Code</h2>
+            </div>
+
+            <div class="mb-3">
+                <label for="subjectSelect" class="form-label small fw-semibold">Select Subject (Required)</label>
+                <select id="subjectSelect" class="form-select" required>
+                    <option value="">-- Choose your enrolled subject --</option>
+                    {% for item in enrolled_subjects %}
+                        <option
+                            value="{{ item.course.id }}"
+                            {% if preselect_course_id == item.course.id %}selected{% endif %}
+                        >
+                            {{ item.course.course_code }} — {{ item.course.course_name }}
+                            {% if item.open_session %}(Attendance Allowed){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+                <div id="subjectStatusBox" class="mt-2"></div>
             </div>
 
             <div class="mb-3">

@@ -46,15 +46,61 @@
     </div>
 </div>
 
-<!-- Records Table -->
+<!-- Subject-Wise Summary Table -->
+<div class="card-clean mb-4">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Subject-Wise Attendance Summary</h2>
+            <div class="small text-muted">Separate total classes, present classes, absent classes, and percentage for each enrolled subject</div>
+        </div>
+        <a href="{{ url_for('student.export_my_subject_summary_csv') }}" class="btn btn-outline-success btn-sm">
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i>Download Subject Summary CSV
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Subject</th>
+                    <th>Total Classes</th>
+                    <th>Present</th>
+                    <th>Absent</th>
+                    <th>Attendance %</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in course_summary %}
+                <tr>
+                    <td>
+                        <span class="badge badge-soft-info">{{ item.course.course_code }}</span>
+                        <span class="fw-semibold ms-1">{{ item.course.course_name }}</span>
+                    </td>
+                    <td class="fw-semibold">{{ item.total_sessions }}</td>
+                    <td><span class="badge rounded-pill badge-soft-success">{{ item.present_count }}</span></td>
+                    <td><span class="badge rounded-pill badge-soft-danger">{{ item.absent_count }}</span></td>
+                    <td>
+                        <span class="fw-bold {% if item.total_sessions == 0 %}text-muted{% elif item.percentage >= 75 %}text-success{% else %}text-danger{% endif %}">
+                            {{ item.percentage }}%
+                        </span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No enrolled subjects yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Complete Present / Absent Session History -->
 <div class="card-clean">
     <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-        <span class="small fw-semibold">Recorded Check-ins: <span class="badge badge-soft-info ms-1">{{ records|length }}</span></span>
+        <span class="small fw-semibold">Class Attendance History: <span class="badge badge-soft-info ms-1">{{ session_history|length }}</span></span>
         <a
             href="{{ url_for('student.export_my_attendance_csv', course_id=filters.course_id or '', date_from=filters.date_from, date_to=filters.date_to) }}"
             class="btn btn-success btn-sm"
         >
-            <i class="bi bi-download me-1"></i>Download My CSV
+            <i class="bi bi-download me-1"></i>Download Present Records CSV
         </a>
     </div>
     <div class="table-responsive">
@@ -62,7 +108,7 @@
             <thead>
                 <tr>
                     <th>Timestamp (PKT)</th>
-                    <th>Course</th>
+                    <th>Subject</th>
                     <th>Session</th>
                     <th>Status</th>
                     <th>Distance</th>
@@ -70,23 +116,35 @@
                 </tr>
             </thead>
             <tbody>
-                {% for r in records %}
+                {% for item in session_history %}
                 <tr>
-                    <td class="small text-nowrap">{{ r.marked_at|pkt_datetime }}</td>
+                    <td class="small text-nowrap">{{ item.timestamp|pkt_datetime }}</td>
                     <td>
-                        <span class="badge badge-soft-info">{{ r.session.course.course_code }}</span>
-                        <div class="small text-muted">{{ r.session.course.course_name }}</div>
+                        <span class="badge badge-soft-info">{{ item.course.course_code }}</span>
+                        <div class="small text-muted">{{ item.course.course_name }}</div>
                     </td>
                     <td>
-                        <div class="fw-semibold">{{ r.session.title }}</div>
-                        <div class="small text-muted"><code>{{ r.session.session_code }}</code></div>
+                        <div class="fw-semibold">{{ item.session.title }}</div>
+                        <div class="small text-muted"><code>{{ item.session.session_code }}</code></div>
                     </td>
-                    <td><span class="badge rounded-pill badge-soft-success text-capitalize">{{ r.status }}</span></td>
-                    <td class="small text-nowrap font-monospace">{% if r.distance_meters is not none %}{{ "%.1f"|format(r.distance_meters) }}m{% else %}—{% endif %}</td>
-                    <td class="small text-muted">{{ r.verification_result }}</td>
+                    <td>
+                        {% if item.status == 'present' %}
+                            <span class="badge rounded-pill badge-soft-success">Present</span>
+                        {% elif item.status == 'open' %}
+                            <a href="{{ url_for('student.mark_attendance', course_id=item.course.id) }}" class="badge rounded-pill badge-soft-warning text-decoration-none">Open — Check In</a>
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-danger">Absent</span>
+                        {% endif %}
+                    </td>
+                    <td class="small text-nowrap font-monospace">
+                        {% if item.record and item.record.distance_meters is not none %}{{ "%.1f"|format(item.record.distance_meters) }}m{% else %}—{% endif %}
+                    </td>
+                    <td class="small text-muted">
+                        {% if item.record %}{{ item.record.verification_result }}{% elif item.status == 'open' %}Session open — awaiting check-in{% else %}Not marked present{% endif %}
+                    </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-4">No attendance records found.</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-4">No class sessions found matching your filter.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

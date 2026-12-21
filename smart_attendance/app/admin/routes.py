@@ -27,6 +27,10 @@ from app.models import (
     User,
     utc_now,
 )
+from app.services.report_service import (
+    build_course_live_overview,
+    build_subject_wise_summary,
+)
 from app.time_utils import format_pkt, pkt_date_to_utc_range, pkt_now
 
 
@@ -44,6 +48,7 @@ def dashboard():
     now = utc_now()
     active_sessions_count = AttendanceSession.query.filter(
         AttendanceSession.status == "active",
+        AttendanceSession.is_allowed.is_(True),
         AttendanceSession.expires_at >= now,
     ).count()
 
@@ -54,6 +59,7 @@ def dashboard():
         AttendanceRecord.query.order_by(AttendanceRecord.marked_at.desc()).limit(8).all()
     )
     courses = Course.query.order_by(Course.course_code.asc()).all()
+    course_overview = build_course_live_overview(courses)
 
     return render_template(
         "admin/dashboard.html",
@@ -70,6 +76,7 @@ def dashboard():
         recent_sessions=recent_sessions,
         recent_records=recent_records,
         courses=courses,
+        course_overview=course_overview,
     )
 
 
@@ -515,12 +522,62 @@ def reports():
         .order_by(User.student_roll_no.asc(), User.full_name.asc())
         .all()
     )
+    subject_summary = build_subject_wise_summary(
+        course_id=filters["course_id"],
+        student_id=filters["student_id"],
+    )
     return render_template(
         "admin/reports.html",
         records=records,
+        subject_summary=subject_summary,
         courses=courses,
         students=students,
         filters=filters,
+    )
+
+
+@admin_bp.route("/reports/subject-summary/export")
+@role_required("admin")
+def export_subject_summary_csv():
+    course_id = request.args.get("course_id", type=int)
+    student_id = request.args.get("student_id", type=int)
+    rows = build_subject_wise_summary(course_id=course_id, student_id=student_id)
+
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Subject Code",
+            "Subject Name",
+            "Teacher",
+            "Student Roll No",
+            "Student Name",
+            "Total Classes",
+            "Present Classes",
+            "Absent Classes",
+            "Attendance Percentage (%)",
+        ]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                row["course"].course_code,
+                row["course"].course_name,
+                row["course"].teacher.full_name if row["course"].teacher else "Unassigned",
+                row["student"].student_roll_no or "",
+                row["student"].full_name,
+                row["total_classes"],
+                row["present_classes"],
+                row["absent_classes"],
+                f"{row['attendance_percentage']:.1f}",
+            ]
+        )
+
+    filename = f"admin_subject_summary_{pkt_now().strftime('%Y%m%d_%H%M%S')}_PKT.csv"
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 

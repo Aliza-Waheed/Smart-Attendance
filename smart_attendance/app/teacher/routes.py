@@ -30,6 +30,10 @@ from app.services.qr_service import (
     generate_qr_png_bytes,
     generate_session_code,
 )
+from app.services.report_service import (
+    build_course_live_overview,
+    build_subject_wise_summary,
+)
 from app.teacher import teacher_bp
 from app.time_utils import format_pkt, pkt_date_to_utc_range, pkt_now
 
@@ -63,6 +67,7 @@ def dashboard():
     active_sessions = AttendanceSession.query.filter(
         AttendanceSession.teacher_id == current_user.id,
         AttendanceSession.status == "active",
+        AttendanceSession.is_allowed.is_(True),
         AttendanceSession.expires_at >= now,
     ).count()
 
@@ -76,9 +81,12 @@ def dashboard():
         Enrollment.query.filter(Enrollment.course_id.in_(course_ids)).count() if course_ids else 0
     )
 
+    course_overview = build_course_live_overview(assigned_courses)
+
     return render_template(
         "teacher/dashboard.html",
         courses=assigned_courses,
+        course_overview=course_overview,
         recent_sessions=recent_sessions,
         stats={
             "assigned_courses": len(assigned_courses),
@@ -126,10 +134,16 @@ def create_session():
         course_id = request.form.get("course_id", type=int)
         title = (request.form.get("title") or "").strip() or "Class Attendance Session"
         duration_minutes = request.form.get("duration_minutes", type=int) or 10
+        # Supports explicit "allow_immediately" field ("0"/"false" starts paused; default True)
+        raw_allow = request.form.get("allow_immediately")
+        if raw_allow is None:
+            is_allowed = True
+        else:
+            is_allowed = raw_allow.strip().lower() not in ("0", "false", "no", "off")
 
         course = Course.query.filter_by(id=course_id, teacher_id=current_user.id).first()
         if not course:
-            flash("Please select one of your assigned courses.", "danger")
+            flash("Please select one of your assigned subjects.", "danger")
             return redirect(url_for("teacher.create_session"))
 
         if duration_minutes < 1 or duration_minutes > 180:
@@ -150,11 +164,17 @@ def create_session():
             starts_at=now,
             expires_at=now + timedelta(minutes=duration_minutes),
             status="active",
+            is_allowed=is_allowed,
         )
         db.session.add(new_session)
         db.session.commit()
+        state_msg = (
+            "Students are allowed to mark attendance now."
+            if is_allowed
+            else "Session created in paused mode. Click 'Allow Attendance' when ready."
+        )
         flash(
-            f"Attendance session started for {course.course_code}! Code: {code} (valid for {duration_minutes} min).",
+            f"Attendance session created for {course.course_code} (Code: {code}, {duration_minutes} min). {state_msg}",
             "success",
         )
         return redirect(url_for("teacher.session_detail", session_id=new_session.id))
@@ -206,15 +226,67 @@ def session_qr_image(session_id: int):
     return Response(png_bytes, mimetype="image/png")
 
 
+def _safe_redirect_target(default_url: str) -> str:
+    next_url = (request.form.get("next") or "").strip()
+    if next_url.startswith("/") and not next_url.startswith("//"):
+        return next_url
+    return default_url
+
+
+@teacher_bp.route("/sessions/<int:session_id>/allow", methods=["POST"])
+@role_required("teacher")
+def allow_session(session_id: int):
+    """Grant teacher permission so enrolled students can mark attendance."""
+    session_obj = _get_teacher_session_or_403(session_id)
+    if session_obj.status == "closed":
+        flash("Cannot allow attendance: this session is already closed.", "warning")
+    elif session_obj.is_expired:
+        flash("Cannot allow attendance: this session has already expired.", "warning")
+    else:
+        session_obj.is_allowed = True
+        db.session.commit()
+        flash(
+            f"Attendance allowed for {session_obj.course.course_code} ({session_obj.session_code}). "
+            "Students can mark attendance now.",
+            "success",
+        )
+    return redirect(
+        _safe_redirect_target(url_for("teacher.session_detail", session_id=session_obj.id))
+    )
+
+
+@teacher_bp.route("/sessions/<int:session_id>/stop", methods=["POST"])
+@role_required("teacher")
+def stop_session(session_id: int):
+    """Pause/stop student attendance submissions until the teacher allows it again."""
+    session_obj = _get_teacher_session_or_403(session_id)
+    if session_obj.status == "closed":
+        flash("This session is already closed.", "info")
+    else:
+        session_obj.is_allowed = False
+        db.session.commit()
+        flash(
+            f"Attendance paused for {session_obj.course.course_code}. "
+            "Students cannot submit until you click Allow Attendance.",
+            "warning",
+        )
+    return redirect(
+        _safe_redirect_target(url_for("teacher.session_detail", session_id=session_obj.id))
+    )
+
+
 @teacher_bp.route("/sessions/<int:session_id>/close", methods=["POST"])
 @role_required("teacher")
 def close_session(session_id: int):
     session_obj = _get_teacher_session_or_403(session_id)
     if session_obj.status != "closed":
         session_obj.status = "closed"
+        session_obj.is_allowed = False
         db.session.commit()
         flash("Attendance session has been closed.", "info")
-    return redirect(url_for("teacher.session_detail", session_id=session_obj.id))
+    return redirect(
+        _safe_redirect_target(url_for("teacher.session_detail", session_id=session_obj.id))
+    )
 
 
 @teacher_bp.route("/sessions/<int:session_id>/live")
@@ -239,6 +311,7 @@ def session_live_status(session_id: int):
         {
             "effective_status": session_obj.effective_status,
             "is_open": session_obj.is_open,
+            "is_allowed": bool(session_obj.is_allowed),
             "remaining_seconds": session_obj.remaining_seconds,
             "present_count": len(records),
             "enrolled_count": len(enrolled_students),
@@ -318,12 +391,59 @@ def reports():
         .order_by(AttendanceSession.starts_at.desc())
         .all()
     )
+    subject_summary = build_subject_wise_summary(
+        course_id=filters["course_id"],
+        teacher_id=current_user.id,
+    )
     return render_template(
         "teacher/reports.html",
         records=records,
+        subject_summary=subject_summary,
         courses=courses,
         sessions=teacher_sessions,
         filters=filters,
+    )
+
+
+@teacher_bp.route("/reports/subject-summary/export")
+@role_required("teacher")
+def export_subject_summary_csv():
+    course_id = request.args.get("course_id", type=int)
+    rows = build_subject_wise_summary(course_id=course_id, teacher_id=current_user.id)
+
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Subject Code",
+            "Subject Name",
+            "Student Roll No",
+            "Student Name",
+            "Total Classes",
+            "Present Classes",
+            "Absent Classes",
+            "Attendance Percentage (%)",
+        ]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                row["course"].course_code,
+                row["course"].course_name,
+                row["student"].student_roll_no or "",
+                row["student"].full_name,
+                row["total_classes"],
+                row["present_classes"],
+                row["absent_classes"],
+                f"{row['attendance_percentage']:.1f}",
+            ]
+        )
+
+    filename = f"teacher_subject_summary_{pkt_now().strftime('%Y%m%d_%H%M%S')}_PKT.csv"
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 

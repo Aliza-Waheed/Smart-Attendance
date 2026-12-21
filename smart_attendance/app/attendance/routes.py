@@ -86,12 +86,90 @@ def _log_rejected_attempt(
     db.session.commit()
 
 
+@attendance_bp.route("/subject-status/<int:course_id>", methods=["GET"])
+@role_required("student")
+def subject_attendance_status(course_id: int):
+    """Return whether the teacher currently allows attendance for the selected enrolled subject."""
+    enrollment = Enrollment.query.filter_by(
+        student_id=current_user.id, course_id=course_id
+    ).first()
+    if not enrollment:
+        return (
+            jsonify(
+                {
+                    "enrolled": False,
+                    "allowed": False,
+                    "message": "You are not enrolled in this subject.",
+                }
+            ),
+            403,
+        )
+
+    now = utc_now()
+    open_session = (
+        AttendanceSession.query.filter(
+            AttendanceSession.course_id == course_id,
+            AttendanceSession.status == "active",
+            AttendanceSession.expires_at >= now,
+        )
+        .order_by(AttendanceSession.starts_at.desc())
+        .first()
+    )
+
+    if not open_session:
+        return jsonify(
+            {
+                "enrolled": True,
+                "allowed": False,
+                "status": "closed",
+                "message": "No active attendance session for this subject right now. Wait for your teacher to start and allow attendance.",
+            }
+        )
+
+    if not open_session.is_allowed:
+        return jsonify(
+            {
+                "enrolled": True,
+                "allowed": False,
+                "status": "paused",
+                "message": "Session is created, but teacher has not allowed attendance yet (paused).",
+            }
+        )
+
+    already = AttendanceRecord.query.filter_by(
+        session_id=open_session.id, student_id=current_user.id
+    ).first()
+    if already:
+        return jsonify(
+            {
+                "enrolled": True,
+                "allowed": True,
+                "already_marked": True,
+                "status": "marked",
+                "message": f"You already marked attendance for this session at {format_pkt(already.marked_at, '%H:%M:%S PKT')}.",
+            }
+        )
+
+    return jsonify(
+        {
+            "enrolled": True,
+            "allowed": True,
+            "already_marked": False,
+            "status": "active",
+            "session_title": open_session.title,
+            "remaining_seconds": open_session.remaining_seconds,
+            "message": f"Teacher allowed attendance for {open_session.course.course_code} ({open_session.title}). Enter or scan the session QR code to proceed.",
+        }
+    )
+
+
 @attendance_bp.route("/validate-code", methods=["POST"])
 @role_required("student")
 def validate_code():
     """Quick pre-check for a scanned or entered session code (re-validated on final submit)."""
     payload = request.get_json(silent=True) or request.form
     code = (payload.get("session_code") or "").strip().upper()
+    raw_course_id = payload.get("course_id")
 
     if not code:
         return jsonify({"valid": False, "message": "Please enter or scan a session code."}), 400
@@ -100,11 +178,41 @@ def validate_code():
     if not att_session:
         return jsonify({"valid": False, "message": "Invalid session code. Please verify and try again."}), 404
 
+    if raw_course_id not in (None, ""):
+        try:
+            selected_course_id = int(raw_course_id)
+        except (TypeError, ValueError):
+            return jsonify({"valid": False, "message": "Invalid subject selected."}), 400
+        if selected_course_id != att_session.course_id:
+            return (
+                jsonify(
+                    {
+                        "valid": False,
+                        "message": (
+                            f"Subject mismatch: this code belongs to {att_session.course.course_code} "
+                            f"({att_session.course.course_name}), not the selected subject."
+                        ),
+                    }
+                ),
+                400,
+            )
+
     if att_session.status == "closed":
         return jsonify({"valid": False, "message": "This attendance session has been closed by the teacher."}), 400
 
     if att_session.is_expired:
         return jsonify({"valid": False, "message": "This attendance session code has expired."}), 400
+
+    if not att_session.is_allowed:
+        return (
+            jsonify(
+                {
+                    "valid": False,
+                    "message": "Teacher has not allowed attendance for this session yet (currently paused).",
+                }
+            ),
+            400,
+        )
 
     enrolled = Enrollment.query.filter_by(
         student_id=current_user.id, course_id=att_session.course_id
@@ -161,6 +269,7 @@ def submit_attendance():
     payload = (request.get_json(silent=True) or {}) if request.is_json else request.form
 
     session_code = (payload.get("session_code") or "").strip().upper()
+    raw_course_id = payload.get("course_id")
     face_image = payload.get("face_image")
     latitude = payload.get("latitude")
     longitude = payload.get("longitude")
@@ -204,6 +313,28 @@ def submit_attendance():
         )
         return jsonify({"success": False, "message": checks["session"]["detail"], "checks": checks}), 404
 
+    if raw_course_id not in (None, ""):
+        try:
+            selected_course_id = int(raw_course_id)
+        except (TypeError, ValueError):
+            checks["session"]["detail"] = "Invalid subject selected."
+            return jsonify({"success": False, "message": checks["session"]["detail"], "checks": checks}), 400
+        if selected_course_id != att_session.course_id:
+            checks["session"]["detail"] = (
+                f"Subject mismatch: this code belongs to {att_session.course.course_code} "
+                f"({att_session.course.course_name}), not the selected subject."
+            )
+            _log_rejected_attempt(
+                student_id=current_user.id,
+                att_session=att_session,
+                submitted_code=session_code,
+                category="subject_mismatch",
+                reason=checks["session"]["detail"],
+                distance_meters=measured_distance,
+                reviewable=False,
+            )
+            return jsonify({"success": False, "message": checks["session"]["detail"], "checks": checks}), 400
+
     if att_session.status == "closed":
         checks["session"]["detail"] = "Attendance session is already closed."
         enrolled_for_review = (
@@ -236,6 +367,27 @@ def submit_attendance():
             att_session=att_session,
             submitted_code=session_code,
             category="expired_code",
+            reason=checks["session"]["detail"],
+            distance_meters=measured_distance,
+            reviewable=enrolled_for_review,
+        )
+        return jsonify({"success": False, "message": checks["session"]["detail"], "checks": checks}), 400
+
+    if not att_session.is_allowed:
+        checks["session"]["detail"] = (
+            "Teacher has not allowed attendance for this session yet (currently paused)."
+        )
+        enrolled_for_review = (
+            Enrollment.query.filter_by(
+                student_id=current_user.id, course_id=att_session.course_id
+            ).first()
+            is not None
+        )
+        _log_rejected_attempt(
+            student_id=current_user.id,
+            att_session=att_session,
+            submitted_code=session_code,
+            category="teacher_not_allowed",
             reason=checks["session"]["detail"],
             distance_meters=measured_distance,
             reviewable=enrolled_for_review,

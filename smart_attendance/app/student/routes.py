@@ -25,8 +25,9 @@ from app.models import (
     utc_now,
 )
 from app.services.face_service import enroll_face_images
+from app.services.report_service import build_student_session_history
 from app.student import student_bp
-from app.time_utils import format_pkt, pkt_date_to_utc_range
+from app.time_utils import format_pkt, pkt_date_to_utc_range, pkt_now
 
 
 def _build_course_attendance_summary(student_id: int):
@@ -40,6 +41,7 @@ def _build_course_attendance_summary(student_id: int):
     total_sessions_all = 0
     total_present_all = 0
 
+    now = utc_now()
     for enr in enrollments:
         course = enr.course
         total_sessions = AttendanceSession.query.filter_by(course_id=course.id).count()
@@ -52,7 +54,26 @@ def _build_course_attendance_summary(student_id: int):
             )
             .count()
         )
-        pct = round((present_count / total_sessions) * 100, 1) if total_sessions > 0 else 100.0
+        absent_count = max(0, total_sessions - present_count)
+        pct = round((present_count / total_sessions) * 100, 1) if total_sessions > 0 else 0.0
+        open_sess = (
+            AttendanceSession.query.filter(
+                AttendanceSession.course_id == course.id,
+                AttendanceSession.status == "active",
+                AttendanceSession.is_allowed.is_(True),
+                AttendanceSession.expires_at >= now,
+            )
+            .order_by(AttendanceSession.starts_at.desc())
+            .first()
+        )
+        already_marked_open = False
+        if open_sess is not None:
+            already_marked_open = (
+                AttendanceRecord.query.filter_by(
+                    session_id=open_sess.id, student_id=student_id
+                ).first()
+                is not None
+            )
         total_sessions_all += total_sessions
         total_present_all += present_count
         summary.append(
@@ -60,14 +81,17 @@ def _build_course_attendance_summary(student_id: int):
                 "course": course,
                 "total_sessions": total_sessions,
                 "present_count": present_count,
+                "absent_count": absent_count,
                 "percentage": pct,
+                "open_session": open_sess,
+                "already_marked_open": already_marked_open,
             }
         )
 
     overall_pct = (
         round((total_present_all / total_sessions_all) * 100, 1)
         if total_sessions_all > 0
-        else 100.0
+        else 0.0
     )
     return summary, overall_pct, total_present_all, total_sessions_all
 
@@ -87,6 +111,7 @@ def dashboard():
             AttendanceSession.query.filter(
                 AttendanceSession.course_id.in_(enrolled_course_ids),
                 AttendanceSession.status == "active",
+                AttendanceSession.is_allowed.is_(True),
                 AttendanceSession.expires_at >= now,
             )
             .order_by(AttendanceSession.expires_at.asc())
@@ -110,6 +135,7 @@ def dashboard():
         .limit(8)
         .all()
     )
+    session_history = build_student_session_history(current_user.id, limit=10)
 
     return render_template(
         "student/dashboard.html",
@@ -119,6 +145,7 @@ def dashboard():
         total_sessions=total_sessions,
         active_sessions=active_sessions,
         recent_records=recent_records,
+        session_history=session_history,
     )
 
 
@@ -221,10 +248,14 @@ def enroll_face():
 def mark_attendance():
     campus = CampusSettings.get_current(current_app.config)
     prefill_code = (request.args.get("code") or "").strip().upper()
+    preselect_course_id = request.args.get("course_id", type=int)
+    course_summary, _, _, _ = _build_course_attendance_summary(current_user.id)
     return render_template(
         "student/mark_attendance.html",
         campus=campus,
         prefill_code=prefill_code,
+        preselect_course_id=preselect_course_id,
+        enrolled_subjects=course_summary,
         has_face_enrolled=current_user.has_face_enrolled,
     )
 
@@ -265,14 +296,57 @@ def my_attendance():
     course_summary, overall_pct, total_present, total_sessions = _build_course_attendance_summary(
         current_user.id
     )
+    session_history = build_student_session_history(
+        current_user.id,
+        course_id=filters["course_id"],
+        date_from=filters["date_from"],
+        date_to=filters["date_to"],
+    )
     return render_template(
         "student/my_attendance.html",
         records=records,
+        session_history=session_history,
         course_summary=course_summary,
         overall_pct=overall_pct,
         total_present=total_present,
         total_sessions=total_sessions,
         filters=filters,
+    )
+
+
+@student_bp.route("/my-attendance/subject-summary/export")
+@role_required("student")
+def export_my_subject_summary_csv():
+    course_summary, _, _, _ = _build_course_attendance_summary(current_user.id)
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Subject Code",
+            "Subject Name",
+            "Total Classes",
+            "Present Classes",
+            "Absent Classes",
+            "Attendance Percentage (%)",
+        ]
+    )
+    for item in course_summary:
+        writer.writerow(
+            [
+                item["course"].course_code,
+                item["course"].course_name,
+                item["total_sessions"],
+                item["present_count"],
+                item["absent_count"],
+                f"{item['percentage']:.1f}",
+            ]
+        )
+
+    filename = f"my_subject_summary_{current_user.student_roll_no or current_user.id}_{pkt_now().strftime('%Y%m%d')}_PKT.csv"
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 

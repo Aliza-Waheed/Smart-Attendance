@@ -48,30 +48,91 @@
 </div>
 
 <div class="row g-4">
-    <!-- Assigned Courses -->
-    <div class="col-lg-5">
+    <!-- Assigned Subjects with Start / Allow / Stop / Close Controls -->
+    <div class="col-lg-6">
         <div class="card-clean h-100">
             <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-                <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-code me-2 text-primary"></i>Assigned Courses</h2>
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-code me-2 text-primary"></i>Assigned Subjects &amp; Attendance Controls</h2>
                 <a href="{{ url_for('teacher.create_session') }}" class="btn btn-primary btn-sm">
-                    <i class="bi bi-plus-lg me-1"></i>Start Session
+                    <i class="bi bi-plus-lg me-1"></i>Custom Session
                 </a>
             </div>
             <div class="list-group list-group-flush">
-                {% for c in courses %}
-                <div class="list-group-item d-flex justify-content-between align-items-center py-3">
-                    <div>
-                        <span class="badge badge-soft-info mb-1">{{ c.course_code }}</span>
-                        <div class="fw-semibold">{{ c.course_name }}</div>
-                        <div class="small text-muted">{{ c.student_count }} enrolled students &bull; {{ c.sessions.count() }} sessions</div>
+                {% for item in course_overview %}
+                {% set c = item.course %}
+                {% set cur_sess = item.current_session %}
+                <div class="list-group-item py-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <span class="badge badge-soft-info me-1">{{ c.course_code }}</span>
+                            {% if cur_sess %}
+                                {% if cur_sess.effective_status == 'active' %}
+                                    <span class="badge rounded-pill badge-soft-success"><i class="bi bi-broadcast me-1"></i>Attendance Allowed</span>
+                                {% elif cur_sess.effective_status == 'paused' %}
+                                    <span class="badge rounded-pill badge-soft-warning"><i class="bi bi-pause-circle me-1"></i>Paused (Not Allowed)</span>
+                                {% endif %}
+                            {% else %}
+                                <span class="badge rounded-pill badge-soft-secondary">No Active Session</span>
+                            {% endif %}
+                            <div class="fw-semibold mt-1">{{ c.course_name }}</div>
+                            <div class="small text-muted">
+                                {{ item.enrolled_count }} students &bull; {{ item.total_sessions }} classes &bull; Avg: <strong>{{ item.avg_percentage }}%</strong>
+                            </div>
+                        </div>
+                        <a href="{{ url_for('teacher.reports', course_id=c.id) }}" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-bar-chart me-1"></i>Records
+                        </a>
                     </div>
-                    <a href="{{ url_for('teacher.create_session', course_id=c.id) }}" class="btn btn-outline-primary btn-sm">
-                        <i class="bi bi-qr-code me-1"></i>New QR
-                    </a>
+
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        {% if cur_sess %}
+                            <a href="{{ url_for('teacher.session_detail', session_id=cur_sess.id) }}" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-qr-code me-1"></i>QR (<code>{{ cur_sess.session_code }}</code>)
+                            </a>
+                            {% if cur_sess.is_allowed %}
+                                <form method="post" action="{{ url_for('teacher.stop_session', session_id=cur_sess.id) }}" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ url_for('teacher.dashboard') }}">
+                                    <button type="submit" class="btn btn-warning btn-sm">
+                                        <i class="bi bi-pause-fill me-1"></i>Stop / Pause
+                                    </button>
+                                </form>
+                            {% else %}
+                                <form method="post" action="{{ url_for('teacher.allow_session', session_id=cur_sess.id) }}" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ url_for('teacher.dashboard') }}">
+                                    <button type="submit" class="btn btn-success btn-sm">
+                                        <i class="bi bi-check2-circle me-1"></i>Allow Attendance
+                                    </button>
+                                </form>
+                            {% endif %}
+                            <form method="post" action="{{ url_for('teacher.close_session', session_id=cur_sess.id) }}" class="d-inline" data-confirm="Close attendance session for {{ c.course_code }}?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ url_for('teacher.dashboard') }}">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">
+                                    <i class="bi bi-stop-circle me-1"></i>Close
+                                </button>
+                            </form>
+                        {% else %}
+                            <form method="post" action="{{ url_for('teacher.create_session') }}" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="course_id" value="{{ c.id }}">
+                                <input type="hidden" name="title" value="{{ c.course_name }} Attendance">
+                                <input type="hidden" name="duration_minutes" value="15">
+                                <input type="hidden" name="allow_immediately" value="1">
+                                <button type="submit" class="btn btn-success btn-sm">
+                                    <i class="bi bi-play-circle me-1"></i>Start &amp; Allow Attendance
+                                </button>
+                            </form>
+                            <a href="{{ url_for('teacher.create_session', course_id=c.id) }}" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-sliders me-1"></i>Configure Session
+                            </a>
+                        {% endif %}
+                    </div>
                 </div>
                 {% else %}
                 <div class="p-4 text-center text-muted small">
-                    No courses are assigned to your account yet. Contact the administrator.
+                    No subjects are assigned to your account yet. Contact the administrator.
                 </div>
                 {% endfor %}
             </div>
@@ -79,7 +140,7 @@
     </div>
 
     <!-- Recent Sessions -->
-    <div class="col-lg-7">
+    <div class="col-lg-6">
         <div class="card-clean h-100">
             <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
                 <h2 class="h6 fw-bold mb-0"><i class="bi bi-clock-history me-2 text-primary"></i>Recent Sessions</h2>
@@ -89,7 +150,7 @@
                 <table class="table table-modern">
                     <thead>
                         <tr>
-                            <th>Course &amp; Title</th>
+                            <th>Subject &amp; Title</th>
                             <th>Code</th>
                             <th>Present</th>
                             <th>Status</th>
@@ -107,7 +168,9 @@
                             <td>{{ s.records.count() }} / {{ s.course.student_count }}</td>
                             <td>
                                 {% if s.effective_status == 'active' %}
-                                    <span class="badge rounded-pill badge-soft-success">Active</span>
+                                    <span class="badge rounded-pill badge-soft-success">Allowed</span>
+                                {% elif s.effective_status == 'paused' %}
+                                    <span class="badge rounded-pill badge-soft-warning">Paused</span>
                                 {% elif s.effective_status == 'expired' %}
                                     <span class="badge rounded-pill badge-soft-warning">Expired</span>
                                 {% else %}

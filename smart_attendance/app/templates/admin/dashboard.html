@@ -61,6 +61,62 @@
     </div>
 </div>
 
+<!-- Subject-Wise Attendance Overview -->
+<div class="card-clean mb-4">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-bookmark-fill me-2 text-primary"></i>Subjects &amp; Attendance Overview</h2>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('admin.courses') }}" class="btn btn-outline-primary btn-sm">Manage Subjects</a>
+            <a href="{{ url_for('admin.reports') }}" class="btn btn-outline-secondary btn-sm">All Subject Reports</a>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Subject</th>
+                    <th>Assigned Teacher</th>
+                    <th>Enrolled Students</th>
+                    <th>Total Classes</th>
+                    <th>Avg Attendance</th>
+                    <th>Live Status</th>
+                    <th class="text-end">Report</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in course_overview %}
+                <tr>
+                    <td>
+                        <span class="badge badge-soft-info">{{ item.course.course_code }}</span>
+                        <span class="fw-semibold ms-1">{{ item.course.course_name }}</span>
+                    </td>
+                    <td class="small text-muted">{{ item.course.teacher.full_name if item.course.teacher else 'Unassigned' }}</td>
+                    <td>{{ item.enrolled_count }}</td>
+                    <td>{{ item.total_sessions }}</td>
+                    <td class="fw-semibold">{{ item.avg_percentage }}%</td>
+                    <td>
+                        {% if item.current_session %}
+                            {% if item.current_session.effective_status == 'active' %}
+                                <span class="badge rounded-pill badge-soft-success">Allowed</span>
+                            {% else %}
+                                <span class="badge rounded-pill badge-soft-warning">Paused</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-secondary">Closed</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a href="{{ url_for('admin.reports', course_id=item.course.id) }}" class="btn btn-sm btn-outline-primary">View Report</a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">No subjects created yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="row g-4">
     <!-- Recent Sessions -->
     <div class="col-lg-6">
