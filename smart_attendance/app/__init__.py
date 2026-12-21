@@ -24,7 +24,12 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
 
 
 def create_app(config_class=Config) -> Flask:
-    app = Flask(__name__, instance_relative_config=True)
+    instance_dir = getattr(config_class, "INSTANCE_DIR", None)
+    app = (
+        Flask(__name__, instance_path=str(instance_dir), instance_relative_config=True)
+        if instance_dir is not None
+        else Flask(__name__, instance_relative_config=True)
+    )
     app.config.from_object(config_class)
 
     # Ensure instance and restricted face_data directories exist
@@ -114,6 +119,8 @@ def create_app(config_class=Config) -> Flask:
 
     def _ensure_schema_columns():
         """Non-destructively add new columns to existing SQLite tables if missing."""
+        if not str(app.config.get("SQLALCHEMY_DATABASE_URI", "")).startswith("sqlite"):
+            return
         cols = [row[1] for row in db.session.execute(text("PRAGMA table_info(users)")).fetchall()]
         if cols and "department" not in cols:
             db.session.execute(

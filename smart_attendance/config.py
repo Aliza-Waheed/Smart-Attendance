@@ -1,8 +1,14 @@
 import os
+import tempfile
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-INSTANCE_DIR = BASE_DIR / "instance"
+IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+INSTANCE_DIR = (
+    Path(tempfile.gettempdir()) / "smart_attendance_instance"
+    if IS_VERCEL
+    else BASE_DIR / "instance"
+)
 
 
 def _optional_float(env_name: str):
@@ -10,11 +16,21 @@ def _optional_float(env_name: str):
     return float(raw) if raw else None
 
 
+def _database_uri() -> str:
+    raw = os.environ.get("DATABASE_URL", "").strip()
+    if raw:
+        # SQLAlchemy 2.x requires postgresql:// instead of legacy postgres://
+        if raw.startswith("postgres://"):
+            return raw.replace("postgres://", "postgresql://", 1)
+        return raw
+    INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{(INSTANCE_DIR / 'attendance.db').as_posix()}"
+
+
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-smart-attendance-change-in-production-9f8e7d6c")
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        "DATABASE_URL", f"sqlite:///{(INSTANCE_DIR / 'attendance.db').as_posix()}"
-    )
+    INSTANCE_DIR = INSTANCE_DIR
+    SQLALCHEMY_DATABASE_URI = _database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # Restricted storage directory for student face profiles (never served publicly)

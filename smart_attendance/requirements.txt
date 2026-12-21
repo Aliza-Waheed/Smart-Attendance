@@ -5,4 +5,4 @@ qrcode[pil]>=7.4.2
 Pillow>=10.0.0
 tzdata>=2024.1
 numpy>=1.26.0,<3.0.0
-opencv-contrib-python>=4.10.0.84
+opencv-contrib-python-headless>=4.10.0.84
