@@ -84,23 +84,23 @@
             <div id="codeStatusBox"></div>
         </div>
 
-        <!-- Step 3: Campus Geofence -->
+        <!-- Step 3: Classroom / Campus Geofence -->
         <div class="card-clean p-4">
             <div class="d-flex align-items-center justify-content-between mb-3">
                 <div class="d-flex align-items-center gap-2">
                     <span class="step-badge">3</span>
-                    <h2 class="h6 fw-bold mb-0">Campus Location Check</h2>
+                    <h2 class="h6 fw-bold mb-0">Classroom / Campus GPS Check</h2>
                 </div>
                 {% if campus.geofence_enabled %}
-                    <span class="badge badge-soft-info">Radius: {{ campus.radius_meters|int }}m</span>
+                    <span id="zoneRadiusBadge" class="badge badge-soft-info">Radius: {{ campus.radius_meters|int }}m</span>
                 {% else %}
                     <span class="badge badge-soft-secondary">Optional</span>
                 {% endif %}
             </div>
 
-            <p class="small text-muted mb-3">
-                Verify you are within <strong>{{ campus.campus_name }}</strong> boundary ({{ campus.radius_meters|int }}m).
-                Browser location permission is required.
+            <p id="zoneDescription" class="small text-muted mb-3">
+                Verify you are physically within <strong id="zoneNameLabel">{{ campus.campus_name }}</strong> boundary ({{ campus.radius_meters|int }}m).
+                Browser high-accuracy GPS permission is required.
             </p>
 
             <button type="button" id="getLocationBtn" class="btn btn-outline-primary btn-sm mb-2">
@@ -109,19 +109,24 @@
             <div id="locationStatus" class="small text-muted">Location not captured yet.</div>
 
             <div class="row g-2 mt-2">
-                <div class="col-sm-4">
+                <div class="col-sm-3">
                     <div class="p-2 rounded bg-light border small">
-                        <span class="text-muted">Latitude:</span> <strong id="latDisplay" class="font-monospace">—</strong>
+                        <span class="text-muted">Lat:</span> <strong id="latDisplay" class="font-monospace">—</strong>
                     </div>
                 </div>
-                <div class="col-sm-4">
+                <div class="col-sm-3">
                     <div class="p-2 rounded bg-light border small">
-                        <span class="text-muted">Longitude:</span> <strong id="lonDisplay" class="font-monospace">—</strong>
+                        <span class="text-muted">Lon:</span> <strong id="lonDisplay" class="font-monospace">—</strong>
                     </div>
                 </div>
-                <div class="col-sm-4">
+                <div class="col-sm-3">
                     <div class="p-2 rounded bg-light border small">
                         <span class="text-muted">Distance:</span> <strong id="distanceDisplay" class="font-monospace">—</strong>
+                    </div>
+                </div>
+                <div class="col-sm-3">
+                    <div class="p-2 rounded bg-light border small">
+                        <span class="text-muted">Accuracy:</span> <strong id="accuracyDisplay" class="font-monospace">—</strong>
                     </div>
                 </div>
             </div>

@@ -35,6 +35,44 @@
                     >
                 </div>
 
+                <div class="row g-3 mb-3">
+                    <div class="col-md-7">
+                        <label for="classroom_id" class="form-label fw-semibold small">Classroom (Optional Override)</label>
+                        <select id="classroom_id" name="classroom_id" class="form-select">
+                            <option value="">-- Use Subject's Assigned Classroom --</option>
+                            {% for room in classrooms %}
+                                <option value="{{ room.id }}">
+                                    {{ room.name }}{% if room.building %} ({{ room.building }}){% endif %}
+                                    {% if room.has_gps %} — {{ room.radius_meters|int }}m GPS{% endif %}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label for="qr_rotation_seconds" class="form-label fw-semibold small">Dynamic QR Refresh (sec)</label>
+                        <select id="qr_rotation_seconds" name="qr_rotation_seconds" class="form-select">
+                            <option value="20">Every 20 seconds</option>
+                            <option value="25" selected>Every 25 seconds (Recommended)</option>
+                            <option value="30">Every 30 seconds</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mb-3 p-3 rounded-3 bg-light border">
+                    <div class="form-label small fw-semibold mb-1"><i class="bi bi-clock-history text-primary me-1"></i>PKT Attendance Window (Optional)</div>
+                    <div class="small text-muted mb-2">Leave blank to open immediately for the duration below, or set an exact PKT open/close window (e.g. 09:00 to 09:10).</div>
+                    <div class="row g-2">
+                        <div class="col-sm-6">
+                            <label for="open_time" class="form-label small mb-1">Opens At (PKT)</label>
+                            <input type="time" id="open_time" name="open_time" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="close_time" class="form-label small mb-1">Closes At (PKT)</label>
+                            <input type="time" id="close_time" name="close_time" class="form-control form-control-sm">
+                        </div>
+                    </div>
+                </div>
+
                 <div class="mb-4">
                     <label for="duration_minutes" class="form-label fw-semibold small">Code Validity Duration (Minutes)</label>
                     <div class="d-flex flex-wrap gap-2 mb-2">

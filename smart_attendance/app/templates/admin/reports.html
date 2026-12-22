@@ -1,17 +1,53 @@
 {% extends "base.html" %}
-{% block title %}Attendance Reports{% endblock %}
-{% block page_title %}Attendance Reports{% endblock %}
-{% block page_subtitle %}<p class="text-muted small mb-0">Filter verified attendance records across courses, students, and dates, and export CSV</p>{% endblock %}
+{% block title %}Attendance Reports &amp; Analytics{% endblock %}
+{% block page_title %}University Attendance Reports &amp; Analytics{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Filter by department, semester, section, subject, teacher, student, or PKT date — export CSV, Excel, or PDF</p>{% endblock %}
 
 {% block content %}
 <div class="card-clean p-3 mb-4">
     <form method="get" class="row g-2 align-items-end">
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold mb-1">Course</label>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Department</label>
+            <select name="department_id" class="form-select form-select-sm">
+                <option value="">All Depts</option>
+                {% for d in departments %}
+                    <option value="{{ d.id }}" {% if filters.department_id == d.id %}selected{% endif %}>{{ d.code }} — {{ d.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Semester</label>
+            <select name="semester_id" class="form-select form-select-sm">
+                <option value="">All Semesters</option>
+                {% for sem in semesters %}
+                    <option value="{{ sem.id }}" {% if filters.semester_id == sem.id %}selected{% endif %}>{{ sem.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-1">
+            <label class="form-label small fw-semibold mb-1">Sec</label>
+            <select name="section_id" class="form-select form-select-sm">
+                <option value="">All</option>
+                {% for sec in sections %}
+                    <option value="{{ sec.id }}" {% if filters.section_id == sec.id %}selected{% endif %}>{{ sec.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Subject</label>
             <select name="course_id" class="form-select form-select-sm">
-                <option value="">All Courses</option>
+                <option value="">All Subjects</option>
                 {% for c in courses %}
                     <option value="{{ c.id }}" {% if filters.course_id == c.id %}selected{% endif %}>{{ c.course_code }} — {{ c.course_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Teacher</label>
+            <select name="teacher_id" class="form-select form-select-sm">
+                <option value="">All Teachers</option>
+                {% for t in teachers %}
+                    <option value="{{ t.id }}" {% if filters.teacher_id == t.id %}selected{% endif %}>{{ t.full_name }}</option>
                 {% endfor %}
             </select>
         </div>
@@ -25,11 +61,11 @@
             </select>
         </div>
         <div class="col-md-2">
-            <label class="form-label small fw-semibold mb-1">From Date</label>
+            <label class="form-label small fw-semibold mb-1">From Date (PKT)</label>
             <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm">
         </div>
         <div class="col-md-2">
-            <label class="form-label small fw-semibold mb-1">To Date</label>
+            <label class="form-label small fw-semibold mb-1">To Date (PKT)</label>
             <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm">
         </div>
         <div class="col-md-2 d-flex gap-1">
@@ -39,28 +75,124 @@
     </form>
 </div>
 
+<!-- Low Attendance Alerts (<75%) -->
+{% if low_alerts %}
+<div class="alert alert-danger border-0 shadow-sm mb-4">
+    <div class="fw-bold mb-2"><i class="bi bi-exclamation-octagon-fill me-2"></i>Low Attendance Alerts (&lt; 75%): {{ low_alerts|length }} student-subject alert(s)</div>
+    <div class="d-flex flex-wrap gap-2">
+        {% for al in low_alerts[:12] %}
+            <span class="badge bg-white text-danger border border-danger-subtle px-2 py-2 fw-normal">
+                <strong>{{ al.student.full_name }}</strong> ({{ al.course.course_code }}): <strong>{{ al.attendance_percentage }}%</strong> ({{ al.present_classes }}/{{ al.total_classes }})
+            </span>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Department / Semester / Teacher Analytics -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-4">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom fw-bold small"><i class="bi bi-building text-primary me-1"></i>Department-Wise Analytics</div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead><tr><th>Department</th><th>Present/Total</th><th>%</th></tr></thead>
+                    <tbody>
+                        {% for d in analytics.departments %}
+                        <tr>
+                            <td class="small fw-semibold">{{ d.label }}</td>
+                            <td class="small">{{ d.present }} / {{ d.total }}</td>
+                            <td class="fw-bold">{{ d.percentage }}%</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="text-center text-muted py-3 small">No data</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom fw-bold small"><i class="bi bi-layers text-primary me-1"></i>Semester-Wise Analytics</div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead><tr><th>Semester</th><th>Present/Total</th><th>%</th></tr></thead>
+                    <tbody>
+                        {% for s in analytics.semesters %}
+                        <tr>
+                            <td class="small fw-semibold">{{ s.label }}</td>
+                            <td class="small">{{ s.present }} / {{ s.total }}</td>
+                            <td class="fw-bold">{{ s.percentage }}%</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="text-center text-muted py-3 small">No data</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card-clean h-100">
+            <div class="p-3 border-bottom fw-bold small"><i class="bi bi-person-badge text-primary me-1"></i>Teacher-Wise Analytics</div>
+            <div class="table-responsive">
+                <table class="table table-modern">
+                    <thead><tr><th>Teacher</th><th>Present/Total</th><th>%</th></tr></thead>
+                    <tbody>
+                        {% for t in analytics.teachers %}
+                        <tr>
+                            <td class="small fw-semibold">{{ t.label }}</td>
+                            <td class="small">{{ t.present }} / {{ t.total }}</td>
+                            <td class="fw-bold">{{ t.percentage }}%</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="text-center text-muted py-3 small">No data</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Subject-Wise Attendance Report Summary -->
 <div class="card-clean mb-4">
     <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
             <h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Subject-Wise Attendance Summary</h2>
-            <div class="small text-muted">Total classes, present classes, absent classes, and attendance percentage per student per subject</div>
+            <div class="small text-muted">Total classes, present classes, absent classes, and percentage per student per subject</div>
         </div>
-        <a
-            href="{{ url_for('admin.export_subject_summary_csv', course_id=filters.course_id or '', student_id=filters.student_id or '') }}"
-            class="btn btn-outline-success btn-sm"
-        >
-            <i class="bi bi-download me-1"></i>Export Subject Summary CSV
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a
+                href="{{ url_for('admin.export_subject_summary_csv', course_id=filters.course_id or '', student_id=filters.student_id or '') }}"
+                class="btn btn-outline-success btn-sm"
+            >
+                <i class="bi bi-filetype-csv me-1"></i>CSV
+            </a>
+            <a
+                href="{{ url_for('admin.export_reports_excel', department_id=filters.department_id or '', semester_id=filters.semester_id or '', section_id=filters.section_id or '', teacher_id=filters.teacher_id or '', course_id=filters.course_id or '', student_id=filters.student_id or '') }}"
+                class="btn btn-success btn-sm"
+            >
+                <i class="bi bi-file-earmark-excel me-1"></i>Excel (.xlsx)
+            </a>
+            <a
+                href="{{ url_for('admin.export_reports_pdf', department_id=filters.department_id or '', semester_id=filters.semester_id or '', section_id=filters.section_id or '', teacher_id=filters.teacher_id or '', course_id=filters.course_id or '', student_id=filters.student_id or '') }}"
+                class="btn btn-danger btn-sm"
+            >
+                <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+            </a>
+        </div>
     </div>
     <div class="table-responsive">
         <table class="table table-modern">
             <thead>
                 <tr>
                     <th>Subject</th>
+                    <th>Dept / Sem / Sec</th>
                     <th>Teacher</th>
                     <th>Student</th>
-                    <th>Total Classes</th>
+                    <th>Total</th>
                     <th>Present</th>
                     <th>Absent</th>
                     <th>Attendance %</th>
@@ -73,6 +205,7 @@
                         <span class="badge badge-soft-info">{{ row.course.course_code }}</span>
                         <span class="fw-semibold ms-1">{{ row.course.course_name }}</span>
                     </td>
+                    <td class="small text-muted">{{ row.course.academic_label }}</td>
                     <td class="small text-muted">{{ row.course.teacher.full_name if row.course.teacher else 'Unassigned' }}</td>
                     <td>
                         <div class="fw-semibold">{{ row.student.full_name }}</div>
@@ -88,23 +221,24 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="7" class="text-center text-muted py-4">No subject enrollments match the selected filters.</td></tr>
+                <tr><td colspan="8" class="text-center text-muted py-4">No subject enrollments match the selected filters.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
 
+<!-- Detailed Attendance Records with Admin Correction Modal -->
 <div class="card-clean">
     <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div class="fw-semibold small">
-            Matching Records: <span class="badge badge-soft-info ms-1">{{ records|length }}</span>
+            Detailed Records: <span class="badge badge-soft-info ms-1">{{ records|length }}</span>
         </div>
         <a
-            href="{{ url_for('admin.export_reports_csv', course_id=filters.course_id or '', student_id=filters.student_id or '', date_from=filters.date_from, date_to=filters.date_to) }}"
-            class="btn btn-success btn-sm"
+            href="{{ url_for('admin.export_reports_csv', department_id=filters.department_id or '', semester_id=filters.semester_id or '', section_id=filters.section_id or '', teacher_id=filters.teacher_id or '', course_id=filters.course_id or '', student_id=filters.student_id or '', date_from=filters.date_from, date_to=filters.date_to) }}"
+            class="btn btn-outline-success btn-sm"
         >
-            <i class="bi bi-file-earmark-spreadsheet me-1"></i>Export Filtered CSV
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i>Export Records CSV
         </a>
     </div>
 
@@ -113,11 +247,12 @@
             <thead>
                 <tr>
                     <th>Timestamp (PKT)</th>
-                    <th>Course &amp; Session</th>
+                    <th>Subject &amp; Session</th>
                     <th>Student</th>
                     <th>Status</th>
                     <th>Distance</th>
                     <th>Verification Result</th>
+                    <th class="text-end">Correct</th>
                 </tr>
             </thead>
             <tbody>
@@ -132,12 +267,52 @@
                         <div class="fw-semibold">{{ rec.student.full_name }}</div>
                         <div class="small text-muted">{{ rec.student.student_roll_no or rec.student.email }}</div>
                     </td>
-                    <td><span class="badge rounded-pill badge-soft-success text-capitalize">{{ rec.status }}</span></td>
+                    <td>
+                        <span class="badge rounded-pill {% if rec.status == 'present' %}badge-soft-success{% elif rec.status == 'late' %}badge-soft-warning{% else %}badge-soft-danger{% endif %} text-capitalize">{{ rec.status }}</span>
+                    </td>
                     <td class="small text-nowrap font-monospace">{% if rec.distance_meters is not none %}{{ "%.1f"|format(rec.distance_meters) }}m{% else %}—{% endif %}</td>
                     <td class="small text-muted">{{ rec.verification_result }}</td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#correctRec{{ rec.id }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                    </td>
                 </tr>
+
+                <div class="modal fade" id="correctRec{{ rec.id }}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog">
+                        <form method="post" action="{{ url_for('admin.edit_attendance_record', record_id=rec.id) }}" class="modal-content">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">Correct Attendance Record</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="small text-muted mb-3">
+                                    <strong>{{ rec.student.full_name }}</strong> &bull; {{ rec.session.course.course_code }} ({{ rec.session.title }})
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Updated Status</label>
+                                    <select name="status" class="form-select" required>
+                                        <option value="present" {% if rec.status == 'present' %}selected{% endif %}>Present</option>
+                                        <option value="late" {% if rec.status == 'late' %}selected{% endif %}>Late</option>
+                                        <option value="absent" {% if rec.status == 'absent' %}selected{% endif %}>Absent</option>
+                                    </select>
+                                </div>
+                                <div class="mb-0">
+                                    <label class="form-label small fw-semibold">Mandatory Correction Reason</label>
+                                    <textarea name="reason" class="form-control" rows="3" minlength="5" placeholder="Explain why this record is being corrected (saved to Audit Logs)..." required></textarea>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary btn-sm">Save Correction</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-4">No attendance records match the selected filters.</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-4">No attendance records match the selected filters.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

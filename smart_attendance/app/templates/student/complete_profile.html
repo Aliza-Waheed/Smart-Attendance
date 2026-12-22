@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Complete Academic Profile{% endblock %}
+{% block page_title %}Complete Academic Profile{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Select your Department, Current Semester, Section, and Academic Session to unlock your eligible subjects</p>{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-7">
+        <div class="card-clean p-4">
+            <h2 class="h6 fw-bold mb-3"><i class="bi bi-mortarboard-fill text-primary me-2"></i>Academic Placement Details</h2>
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Department *</label>
+                        <select name="department_id" class="form-select" required>
+                            <option value="">-- Select Department --</option>
+                            {% for d in departments %}
+                                <option value="{{ d.id }}" {% if current_user.department_id == d.id %}selected{% endif %}>{{ d.code }} — {{ d.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Current Semester *</label>
+                        <select name="semester_id" class="form-select" required>
+                            <option value="">-- Select Semester --</option>
+                            {% for s in semesters %}
+                                <option value="{{ s.id }}" {% if current_user.semester_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Section *</label>
+                        <select name="section_id" class="form-select" required>
+                            <option value="">-- Select Section --</option>
+                            {% for sec in sections %}
+                                <option value="{{ sec.id }}" {% if current_user.section_id == sec.id %}selected{% endif %}>Section {{ sec.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Academic Session *</label>
+                        <input type="text" name="academic_session" class="form-control" value="{{ current_user.academic_session or '' }}" placeholder="e.g. 2022-2026" required>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <button type="submit" class="btn btn-primary fw-semibold">
+                        <i class="bi bi-check2-circle me-1"></i>Save Academic Profile &amp; View Subjects
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

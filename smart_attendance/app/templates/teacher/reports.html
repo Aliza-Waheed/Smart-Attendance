@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Teacher Attendance Reports{% endblock %}
 {% block page_title %}Attendance Reports{% endblock %}
-{% block page_subtitle %}<p class="text-muted small mb-0">Filter attendance records for your assigned courses and export CSV</p>{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Filter attendance records for your assigned subjects, monitor low attendance alerts, and export CSV / Excel / PDF</p>{% endblock %}
 
 {% block content %}
 <div class="card-clean p-3 mb-4">
@@ -39,6 +39,19 @@
     </form>
 </div>
 
+{% if low_alerts %}
+<div class="alert alert-danger border-0 shadow-sm mb-4">
+    <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Low Attendance Alerts (&lt; 75%) — {{ low_alerts|length }} student(s)</div>
+    <div class="d-flex flex-wrap gap-2 small">
+        {% for a in low_alerts[:12] %}
+            <span class="badge bg-white text-danger border border-danger-subtle px-2 py-1">
+                {{ a.student.student_roll_no or a.student.full_name }} ({{ a.course.course_code }}: {{ a.attendance_percentage }}%)
+            </span>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 <!-- Subject-Wise Student Attendance Summary -->
 <div class="card-clean mb-4">
     <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -46,12 +59,26 @@
             <h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Subject-Wise Attendance Summary</h2>
             <div class="small text-muted">Total classes, present classes, absent classes, and attendance percentage per student per subject</div>
         </div>
-        <a
-            href="{{ url_for('teacher.export_subject_summary_csv', course_id=filters.course_id or '') }}"
-            class="btn btn-outline-success btn-sm"
-        >
-            <i class="bi bi-download me-1"></i>Export Subject Summary CSV
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a
+                href="{{ url_for('teacher.export_subject_summary_csv', course_id=filters.course_id or '') }}"
+                class="btn btn-outline-success btn-sm"
+            >
+                <i class="bi bi-filetype-csv me-1"></i>CSV
+            </a>
+            <a
+                href="{{ url_for('teacher.export_reports_excel', course_id=filters.course_id or '', session_id=filters.session_id or '', date_from=filters.date_from, date_to=filters.date_to) }}"
+                class="btn btn-success btn-sm"
+            >
+                <i class="bi bi-file-earmark-excel me-1"></i>Excel (.xlsx)
+            </a>
+            <a
+                href="{{ url_for('teacher.export_reports_pdf', course_id=filters.course_id or '', session_id=filters.session_id or '', date_from=filters.date_from, date_to=filters.date_to) }}"
+                class="btn btn-danger btn-sm"
+            >
+                <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+            </a>
+        </div>
     </div>
     <div class="table-responsive">
         <table class="table table-modern">

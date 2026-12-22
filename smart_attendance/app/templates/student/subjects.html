@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Subject Enrollment{% endblock %}
+{% block page_title %}Subject Self-Enrollment{% endblock %}
+{% block page_subtitle %}
+<p class="text-muted small mb-0">
+    Showing subjects available for
+    <strong>{{ current_user.department_display }}</strong> &bull;
+    <strong>{{ current_user.semester_obj.name if current_user.semester_obj else '—' }}</strong> &bull;
+    <strong>Section {{ current_user.section_obj.name if current_user.section_obj else '—' }}</strong>
+    {% if current_user.academic_session %} &bull; Session {{ current_user.academic_session }}{% endif %}
+</p>
+{% endblock %}
+
+{% block content %}
+<div class="alert alert-info border-0 shadow-sm small mb-4">
+    <i class="bi bi-shield-lock-fill me-1"></i>
+    <strong>Eligibility Policy:</strong> You can enroll only in subjects assigned to your Department, Current Semester, and Section.
+    Enrollment in subjects from other departments, semesters, or sections requires Administrator approval.
+</div>
+
+<div class="card-clean mb-4">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-plus text-primary me-2"></i>Eligible Subjects for Your Class</h2>
+            <div class="small text-muted">{{ enrolled_ids|length }} enrolled out of {{ eligible_courses|length }} eligible subjects</div>
+        </div>
+        <a href="{{ url_for('student.dashboard') }}" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-grid-1x2 me-1"></i>Go to Dashboard
+        </a>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Subject</th>
+                    <th>Teacher</th>
+                    <th>Classroom</th>
+                    <th>Schedule (PKT)</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for course in eligible_courses %}
+                {% set is_enrolled = course.id in enrolled_ids %}
+                <tr>
+                    <td>
+                        <span class="badge badge-soft-info fw-bold">{{ course.course_code }}</span>
+                        <div class="fw-semibold mt-1">{{ course.course_name }}</div>
+                    </td>
+                    <td class="small">{{ course.teacher.full_name if course.teacher else 'Unassigned' }}</td>
+                    <td class="small">
+                        {% if course.classroom %}
+                            <span class="badge bg-light text-dark border"><i class="bi bi-geo-alt me-1"></i>{{ course.classroom.name }}</span>
+                        {% else %}
+                            <span class="text-muted">Campus Default</span>
+                        {% endif %}
+                    </td>
+                    <td class="small">
+                        {% for sch in course.schedules %}
+                            <div class="text-nowrap">
+                                <strong>{{ sch.day_label[:3] }}</strong> {{ sch.start_time }}–{{ sch.end_time }}
+                                <span class="text-muted">(Att: {{ sch.attendance_open_time }}–{{ sch.attendance_close_time }})</span>
+                            </div>
+                        {% else %}
+                            <span class="text-muted">TBA</span>
+                        {% endfor %}
+                    </td>
+                    <td>
+                        {% if is_enrolled %}
+                            <span class="badge rounded-pill badge-soft-success"><i class="bi bi-check-circle-fill me-1"></i>Enrolled</span>
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-secondary">Available</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        {% if is_enrolled %}
+                            <form method="post" action="{{ url_for('student.unenroll_subject', course_id=course.id) }}" class="d-inline" onsubmit="return confirm('Unenroll from {{ course.course_code }}?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">Unenroll</button>
+                            </form>
+                        {% else %}
+                            <form method="post" action="{{ url_for('student.enroll_subject', course_id=course.id) }}" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-primary btn-sm fw-semibold">
+                                    <i class="bi bi-plus-circle me-1"></i>Enroll
+                                </button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">
+                        No subjects have been assigned to your Department, Semester, and Section yet. Please contact your Administrator.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if admin_assigned_courses %}
+<div class="card-clean">
+    <div class="p-3 border-bottom">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-shield-check text-success me-2"></i>Admin-Assigned Additional Subjects</h2>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Subject</th>
+                    <th>Academic Group</th>
+                    <th>Teacher</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in admin_assigned_courses %}
+                <tr>
+                    <td>
+                        <span class="badge badge-soft-info fw-bold">{{ c.course_code }}</span>
+                        <span class="fw-semibold ms-1">{{ c.course_name }}</span>
+                    </td>
+                    <td class="small text-muted">{{ c.academic_label }}</td>
+                    <td class="small">{{ c.teacher.full_name if c.teacher else 'Unassigned' }}</td>
+                    <td><span class="badge rounded-pill badge-soft-success">Admin Assigned</span></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

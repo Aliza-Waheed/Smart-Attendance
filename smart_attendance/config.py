@@ -67,9 +67,17 @@ class Config:
     LOGIN_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "300"))
     LOGIN_RATE_LIMIT_IP_MAX = int(os.environ.get("LOGIN_RATE_LIMIT_IP_MAX", "20"))
 
+    # Per-student attendance submission rate limiting
+    ATTENDANCE_RATE_LIMIT_ENABLED = True
+    ATTENDANCE_RATE_LIMIT_MAX = int(os.environ.get("ATTENDANCE_RATE_LIMIT_MAX", "25"))
+    ATTENDANCE_RATE_LIMIT_WINDOW_SECONDS = int(
+        os.environ.get("ATTENDANCE_RATE_LIMIT_WINDOW_SECONDS", "300")
+    )
+
 
 class TestingConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     WTF_CSRF_ENABLED = False
     CSRF_ENABLED = False
+    ATTENDANCE_RATE_LIMIT_ENABLED = False

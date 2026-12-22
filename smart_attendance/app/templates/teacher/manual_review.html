@@ -62,10 +62,19 @@
                     </td>
                     <td>
                         <span class="badge rounded-pill badge-soft-danger mb-1">{{ log.category_label }}</span>
+                        {% if log.is_suspicious %}
+                            <span class="badge rounded-pill bg-danger ms-1 mb-1"><i class="bi bi-shield-exclamation me-1"></i>Suspicious</span>
+                        {% endif %}
                         <div class="small text-muted">{{ log.reason }}</div>
+                        {% if log.device_info %}
+                            <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-phone me-1"></i>{{ log.device_info }}</div>
+                        {% endif %}
                     </td>
                     <td class="small font-monospace text-nowrap">
                         {% if log.distance_meters is not none %}{{ "%.1f"|format(log.distance_meters) }}m{% else %}—{% endif %}
+                        {% if log.gps_accuracy_meters is not none %}
+                            <div class="text-muted" style="font-size: 0.72rem;">acc ±{{ log.gps_accuracy_meters|int }}m</div>
+                        {% endif %}
                     </td>
                     <td>
                         {% if log.review_status == 'approved' %}

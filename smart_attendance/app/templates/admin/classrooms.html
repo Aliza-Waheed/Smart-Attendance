@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Manage Classrooms{% endblock %}
+{% block page_title %}Classrooms &amp; Approved Attendance Zones{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Configure classroom-level GPS coordinates, 10–20m attendance radius, GPS accuracy limits, and optional BLE beacons</p>{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="small text-muted">Showing <strong>{{ classrooms|length }}</strong> classrooms</div>
+    <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addClassroomModal">
+        <i class="bi bi-plus-lg me-1"></i>Add Classroom
+    </button>
+</div>
+
+<div class="card-clean">
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Classroom</th>
+                    <th>GPS Coordinates</th>
+                    <th>Radius / Max Accuracy</th>
+                    <th>BLE Beacon UUID</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rm in classrooms %}
+                <tr>
+                    <td>
+                        <div class="fw-semibold">{{ rm.name }}</div>
+                        <div class="small text-muted">{{ rm.building or 'Main Block' }}</div>
+                    </td>
+                    <td class="small font-monospace">
+                        {% if rm.has_gps %}
+                            <span class="badge rounded-pill badge-soft-success me-1">GPS Set</span>
+                            {{ "%.6f"|format(rm.latitude) }}, {{ "%.6f"|format(rm.longitude) }}
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-warning">Uses Campus Fallback</span>
+                        {% endif %}
+                    </td>
+                    <td class="small">
+                        <strong>{{ rm.radius_meters|int }}m</strong> radius &bull; ±{{ rm.max_accuracy_meters|int }}m max acc
+                    </td>
+                    <td class="small font-monospace text-muted">{{ rm.ble_beacon_uuid or '—' }}</td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editRoom{{ rm.id }}">
+                            <i class="bi bi-pencil"></i> Edit
+                        </button>
+                        <form method="post" action="{{ url_for('admin.delete_classroom', room_id=rm.id) }}" class="d-inline" data-confirm="Delete classroom {{ rm.name }}?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                        </form>
+                    </td>
+                </tr>
+
+                <!-- Edit Classroom Modal -->
+                <div class="modal fade" id="editRoom{{ rm.id }}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog">
+                        <form method="post" action="{{ url_for('admin.edit_classroom', room_id=rm.id) }}" class="modal-content">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <div class="modal-header">
+                                <h5 class="modal-title fw-bold">Edit Classroom — {{ rm.name }}</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="row g-2 mb-3">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Room Name</label>
+                                        <input type="text" name="name" class="form-control" value="{{ rm.name }}" required>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Building</label>
+                                        <input type="text" name="building" class="form-control" value="{{ rm.building or '' }}">
+                                    </div>
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Latitude</label>
+                                        <input type="number" step="any" id="editLat{{ rm.id }}" name="latitude" class="form-control" value="{{ rm.latitude if rm.latitude is not none else '' }}" placeholder="Optional">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Longitude</label>
+                                        <input type="number" step="any" id="editLon{{ rm.id }}" name="longitude" class="form-control" value="{{ rm.longitude if rm.longitude is not none else '' }}" placeholder="Optional">
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-outline-primary btn-sm mb-3 gps-fill-btn" data-lat-target="editLat{{ rm.id }}" data-lon-target="editLon{{ rm.id }}">
+                                    <i class="bi bi-crosshair me-1"></i>Use My Current Browser GPS
+                                </button>
+                                <div class="row g-2 mb-3">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Allowed Radius (m)</label>
+                                        <input type="number" step="1" min="5" max="5000" name="radius_meters" class="form-control" value="{{ rm.radius_meters|int }}" required>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Max GPS Accuracy (m)</label>
+                                        <input type="number" step="5" min="5" max="500" name="max_accuracy_meters" class="form-control" value="{{ rm.max_accuracy_meters|int }}" required>
+                                    </div>
+                                </div>
+                                <div class="mb-0">
+                                    <label class="form-label small fw-semibold">BLE Beacon UUID <span class="text-muted fw-normal">(optional future hardware)</span></label>
+                                    <input type="text" name="ble_beacon_uuid" class="form-control font-monospace" value="{{ rm.ble_beacon_uuid or '' }}" placeholder="e.g. f7826da6-4fa2-4e98-8024-bc5b71e0893e">
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary btn-sm">Save Classroom</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No classrooms added yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Classroom Modal -->
+<div class="modal fade" id="addClassroomModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('admin.add_classroom') }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Add Classroom / Attendance Zone</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Room Name</label>
+                        <input type="text" name="name" class="form-control" placeholder="e.g. Room C-301" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Building</label>
+                        <input type="text" name="building" class="form-control" placeholder="e.g. CS Block">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Latitude</label>
+                        <input type="number" step="any" id="addRoomLat" name="latitude" class="form-control" placeholder="Enter or detect GPS">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Longitude</label>
+                        <input type="number" step="any" id="addRoomLon" name="longitude" class="form-control" placeholder="Enter or detect GPS">
+                    </div>
+                </div>
+                <button type="button" class="btn btn-outline-primary btn-sm mb-3 gps-fill-btn" data-lat-target="addRoomLat" data-lon-target="addRoomLon">
+                    <i class="bi bi-crosshair me-1"></i>Use My Current Browser GPS
+                </button>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Allowed Radius (m)</label>
+                        <input type="number" step="1" min="5" max="5000" name="radius_meters" class="form-control" value="20" required>
+                        <div class="form-text">10–20m recommended for classrooms.</div>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Max GPS Accuracy (m)</label>
+                        <input type="number" step="5" min="5" max="500" name="max_accuracy_meters" class="form-control" value="50" required>
+                    </div>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label small fw-semibold">BLE Beacon UUID <span class="text-muted fw-normal">(optional)</span></label>
+                    <input type="text" name="ble_beacon_uuid" class="form-control font-monospace" placeholder="Optional hardware beacon UUID">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm">Create Classroom</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll(".gps-fill-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        if (!navigator.geolocation) {
+            alert("Browser geolocation is not supported.");
+            return;
+        }
+        const orig = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Detecting...';
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                const latEl = document.getElementById(btn.dataset.latTarget);
+                const lonEl = document.getElementById(btn.dataset.lonTarget);
+                if (latEl) latEl.value = pos.coords.latitude.toFixed(6);
+                if (lonEl) lonEl.value = pos.coords.longitude.toFixed(6);
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            },
+            () => {
+                alert("Unable to detect GPS location. Allow browser location permission or enter coordinates manually.");
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            },
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+        );
+    });
+});
+</script>
+{% endblock %}

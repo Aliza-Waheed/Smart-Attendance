@@ -121,15 +121,33 @@ def create_app(config_class=Config) -> Flask:
         """Non-destructively add new columns to existing SQLite tables if missing."""
         if not str(app.config.get("SQLALCHEMY_DATABASE_URI", "")).startswith("sqlite"):
             return
-        user_cols = [
-            row[1] for row in db.session.execute(text("PRAGMA table_info(users)")).fetchall()
-        ]
-        if user_cols and "department" not in user_cols:
-            db.session.execute(
-                text(
-                    "ALTER TABLE users ADD COLUMN department VARCHAR(120) DEFAULT 'Computer Science'"
-                )
-            )
+
+        def add_missing(table: str, specs: list[tuple[str, str]]) -> bool:
+            cols = {
+                row[1]
+                for row in db.session.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            }
+            if not cols:
+                return False
+            changed = False
+            for col_name, col_ddl in specs:
+                if col_name not in cols:
+                    db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}"))
+                    changed = True
+            return changed
+
+        changed_users = add_missing(
+            "users",
+            [
+                ("department", "VARCHAR(120) DEFAULT 'Computer Science'"),
+                ("department_id", "INTEGER"),
+                ("semester_id", "INTEGER"),
+                ("section_id", "INTEGER"),
+                ("academic_session", "VARCHAR(32) DEFAULT '2022-2026'"),
+                ("profile_completed", "BOOLEAN NOT NULL DEFAULT 1"),
+            ],
+        )
+        if changed_users:
             db.session.execute(
                 text(
                     "UPDATE users SET department = 'Administration' "
@@ -139,19 +157,47 @@ def create_app(config_class=Config) -> Flask:
             db.session.execute(
                 text("UPDATE users SET department = 'Computer Science' WHERE department IS NULL")
             )
-            db.session.commit()
 
-        sess_cols = [
-            row[1]
-            for row in db.session.execute(
-                text("PRAGMA table_info(attendance_sessions)")
-            ).fetchall()
-        ]
-        if sess_cols and "is_allowed" not in sess_cols:
-            db.session.execute(
-                text("ALTER TABLE attendance_sessions ADD COLUMN is_allowed BOOLEAN NOT NULL DEFAULT 1")
-            )
-            db.session.commit()
+        add_missing(
+            "courses",
+            [
+                ("department_id", "INTEGER"),
+                ("semester_id", "INTEGER"),
+                ("section_id", "INTEGER"),
+                ("classroom_id", "INTEGER"),
+            ],
+        )
+        add_missing(
+            "attendance_sessions",
+            [
+                ("is_allowed", "BOOLEAN NOT NULL DEFAULT 1"),
+                ("classroom_id", "INTEGER"),
+                ("attendance_opens_at", "DATETIME"),
+                ("qr_rotation_seconds", "INTEGER NOT NULL DEFAULT 25"),
+            ],
+        )
+        add_missing(
+            "attendance_records",
+            [
+                ("gps_accuracy_meters", "FLOAT"),
+                ("device_info", "VARCHAR(255)"),
+                ("qr_token_used", "VARCHAR(64)"),
+                ("updated_by_id", "INTEGER"),
+                ("updated_reason", "VARCHAR(300)"),
+                ("updated_at", "DATETIME"),
+            ],
+        )
+        add_missing(
+            "attendance_audit_logs",
+            [
+                ("gps_accuracy_meters", "FLOAT"),
+                ("latitude", "FLOAT"),
+                ("longitude", "FLOAT"),
+                ("device_info", "VARCHAR(255)"),
+                ("is_suspicious", "BOOLEAN NOT NULL DEFAULT 0"),
+            ],
+        )
+        db.session.commit()
 
     # Auto-initialize tables and default demo data on first non-testing startup
     if not app.config.get("TESTING"):

@@ -28,6 +28,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const latDisplay = document.getElementById("latDisplay");
     const lonDisplay = document.getElementById("lonDisplay");
     const distanceDisplay = document.getElementById("distanceDisplay");
+    const accuracyDisplay = document.getElementById("accuracyDisplay");
+    const zoneRadiusBadge = document.getElementById("zoneRadiusBadge");
+    const zoneDescription = document.getElementById("zoneDescription");
 
     const submitBtn = document.getElementById("submitAttendanceBtn");
     const resultPanel = document.getElementById("attendanceResultPanel");
@@ -51,11 +54,49 @@ document.addEventListener("DOMContentLoaded", () => {
         return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
     }
 
+    let activeZone = {
+        configured: geoConfigured,
+        lat: campusLat,
+        lon: campusLon,
+        radius: campusRadius,
+        maxAccuracy: null,
+        name: "campus center",
+    };
+
     let capturedFaceDataUrl = null;
     let studentLat = null;
     let studentLon = null;
+    let studentAccuracy = null;
     let qrScannerInstance = null;
     let qrActive = false;
+
+    function updateZonePreview() {
+        if (zoneRadiusBadge && activeZone.radius) {
+            zoneRadiusBadge.textContent = `Radius: ${Math.round(activeZone.radius)}m`;
+        }
+        if (zoneDescription) {
+            const accNote = activeZone.maxAccuracy
+                ? ` (max GPS accuracy ±${Math.round(activeZone.maxAccuracy)}m)`
+                : "";
+            zoneDescription.innerHTML = `Verify you are physically within <strong>${escapeHtml(activeZone.name)}</strong> (${Math.round(activeZone.radius)}m${accNote}).`;
+        }
+        if (studentLat !== null && studentLon !== null && activeZone.configured && activeZone.lat !== null && activeZone.lon !== null) {
+            const dist = haversineMeters(studentLat, studentLon, activeZone.lat, activeZone.lon);
+            const distRounded = dist.toFixed(1);
+            const accRounded = studentAccuracy !== null ? Math.round(studentAccuracy) : 0;
+            if (distanceDisplay) distanceDisplay.textContent = `${distRounded}m`;
+            if (activeZone.maxAccuracy && studentAccuracy !== null && studentAccuracy > activeZone.maxAccuracy) {
+                locationStatusEl.className = "small text-danger mt-2";
+                locationStatusEl.textContent = `GPS accuracy (±${accRounded}m) is too low for ${activeZone.name} (required <= ±${Math.round(activeZone.maxAccuracy)}m). Move near a window or retry.`;
+            } else if (dist <= activeZone.radius) {
+                locationStatusEl.className = "small text-success mt-2";
+                locationStatusEl.textContent = `Inside ${activeZone.name}: ${distRounded}m from center (limit ${Math.round(activeZone.radius)}m, accuracy ±${accRounded}m).`;
+            } else {
+                locationStatusEl.className = "small text-danger mt-2";
+                locationStatusEl.textContent = `Outside ${activeZone.name}: ${distRounded}m from center (max allowed ${Math.round(activeZone.radius)}m, accuracy ±${accRounded}m).`;
+            }
+        }
+    }
 
     const webcam = faceVideo ? new WebcamController(faceVideo, faceStatusEl) : null;
 
@@ -131,6 +172,17 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const res = await fetch(`/attendance/subject-status/${encodeURIComponent(courseId)}`);
             const data = await res.json();
+            if (data.zone) {
+                activeZone = {
+                    configured: Boolean(data.zone.configured),
+                    lat: data.zone.latitude,
+                    lon: data.zone.longitude,
+                    radius: data.zone.radius_meters || campusRadius,
+                    maxAccuracy: data.zone.max_accuracy_meters || null,
+                    name: data.zone.zone_name || "campus center",
+                };
+                updateZonePreview();
+            }
             if (data.status === "active") {
                 subjectStatusBox.innerHTML = `
                     <div class="alert alert-success py-2 px-3 small mb-0">
@@ -268,24 +320,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 (pos) => {
                     studentLat = pos.coords.latitude;
                     studentLon = pos.coords.longitude;
-                    const acc = Math.round(pos.coords.accuracy || 0);
+                    studentAccuracy = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
+                    const acc = studentAccuracy !== null ? Math.round(studentAccuracy) : 0;
                     latDisplay.textContent = studentLat.toFixed(6);
                     lonDisplay.textContent = studentLon.toFixed(6);
-                    if (geoConfigured && campusLat !== null && campusLon !== null) {
-                        const dist = haversineMeters(studentLat, studentLon, campusLat, campusLon);
-                        const distRounded = dist.toFixed(1);
-                        if (distanceDisplay) distanceDisplay.textContent = `${distRounded}m`;
-                        if (dist <= campusRadius) {
-                            locationStatusEl.className = "small text-success mt-2";
-                            locationStatusEl.textContent = `Inside campus boundary: ${distRounded}m from campus center (limit ${Math.round(campusRadius)}m, GPS accuracy ±${acc}m).`;
-                        } else {
-                            locationStatusEl.className = "small text-danger mt-2";
-                            locationStatusEl.textContent = `Outside campus boundary: ${distRounded}m from campus center (maximum allowed ${Math.round(campusRadius)}m, GPS accuracy ±${acc}m).`;
-                        }
+                    if (accuracyDisplay) accuracyDisplay.textContent = `±${acc}m`;
+                    if (activeZone.configured && activeZone.lat !== null && activeZone.lon !== null) {
+                        updateZonePreview();
                     } else {
                         if (distanceDisplay) distanceDisplay.textContent = "Not set";
                         locationStatusEl.className = "small text-warning mt-2";
-                        locationStatusEl.textContent = `Location captured (accuracy ±${acc}m), but campus center coordinates are not configured yet.`;
+                        locationStatusEl.textContent = `Location captured (accuracy ±${acc}m), but classroom/campus coordinates are not configured yet.`;
                     }
                     getLocationBtn.disabled = false;
                 },
@@ -356,6 +401,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         face_image: capturedFaceDataUrl,
                         latitude: studentLat,
                         longitude: studentLon,
+                        gps_accuracy: studentAccuracy,
                     }),
                 });
                 const data = await res.json();
@@ -381,11 +427,12 @@ document.addEventListener("DOMContentLoaded", () => {
         resultPanel.classList.remove("d-none");
 
         const labels = {
-            session: "Session Code & Expiry",
-            enrollment: "Course Enrollment",
+            session: "Dynamic QR & Time Window",
+            enrollment: "Subject Enrollment",
             duplicate: "Duplicate Prevention",
             face: "Face Verification",
-            geofence: "Campus Geofence",
+            geofence: "Classroom / Campus Geofence",
+            anti_proxy: "Anti-Proxy Protection",
         };
 
         let checksHtml = "";

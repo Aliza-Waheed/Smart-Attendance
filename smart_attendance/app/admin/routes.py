@@ -17,18 +17,27 @@ from app.admin import admin_bp
 from app.decorators import role_required
 from app.extensions import db
 from app.models import (
+    DAY_NAMES,
     AttendanceAuditLog,
     AttendanceRecord,
     AttendanceSession,
     CampusSettings,
+    Classroom,
+    ClassSchedule,
     Course,
+    Department,
     Enrollment,
     FaceProfile,
+    Section,
+    Semester,
     User,
     utc_now,
 )
+from app.services.export_service import build_excel_bytes, build_pdf_bytes
 from app.services.report_service import (
     build_course_live_overview,
+    build_grouped_analytics,
+    build_low_attendance_alerts,
     build_subject_wise_summary,
 )
 from app.time_utils import format_pkt, pkt_date_to_utc_range, pkt_now
@@ -322,7 +331,7 @@ def toggle_teacher_status(teacher_id: int):
 
 
 # ---------------------------
-# Manage Courses & Enrollments
+# Manage Courses / Subjects, Classrooms & Schedules
 # ---------------------------
 @admin_bp.route("/courses")
 @role_required("admin")
@@ -338,6 +347,10 @@ def courses():
         .order_by(User.student_roll_no.asc(), User.full_name.asc())
         .all()
     )
+    departments = Department.query.order_by(Department.code.asc()).all()
+    semesters = Semester.query.order_by(Semester.number.asc()).all()
+    sections = Section.query.order_by(Section.name.asc()).all()
+    classrooms = Classroom.query.order_by(Classroom.name.asc()).all()
     enrolled_map = {
         c.id: {e.student_id for e in c.enrollments.all()} for c in course_list
     }
@@ -346,8 +359,18 @@ def courses():
         courses=course_list,
         teachers=teachers,
         all_students=all_students,
+        departments=departments,
+        semesters=semesters,
+        sections=sections,
+        classrooms=classrooms,
+        day_names=DAY_NAMES,
         enrolled_map=enrolled_map,
     )
+
+
+def _optional_int_field(field_name: str) -> int | None:
+    raw = (request.form.get(field_name) or "").strip()
+    return int(raw) if raw.isdigit() else None
 
 
 @admin_bp.route("/courses/add", methods=["POST"])
@@ -380,10 +403,14 @@ def add_course():
         course_name=course_name,
         course_code=course_code,
         teacher_id=teacher_id,
+        department_id=_optional_int_field("department_id"),
+        semester_id=_optional_int_field("semester_id"),
+        section_id=_optional_int_field("section_id"),
+        classroom_id=_optional_int_field("classroom_id"),
     )
     db.session.add(course)
     db.session.commit()
-    flash(f"Course '{course_code} — {course_name}' created successfully.", "success")
+    flash(f"Subject '{course_code} — {course_name}' created successfully.", "success")
     return redirect(url_for("admin.courses"))
 
 
@@ -418,8 +445,66 @@ def edit_course(course_id: int):
     course.course_name = course_name
     course.course_code = course_code
     course.teacher_id = teacher_id
+    if "department_id" in request.form:
+        course.department_id = _optional_int_field("department_id")
+    if "semester_id" in request.form:
+        course.semester_id = _optional_int_field("semester_id")
+    if "section_id" in request.form:
+        course.section_id = _optional_int_field("section_id")
+    if "classroom_id" in request.form:
+        course.classroom_id = _optional_int_field("classroom_id")
     db.session.commit()
-    flash(f"Updated course '{course.course_code}'.", "success")
+    flash(f"Updated subject '{course.course_code}'.", "success")
+    return redirect(url_for("admin.courses"))
+
+
+@admin_bp.route("/courses/<int:course_id>/schedules/add", methods=["POST"])
+@role_required("admin")
+def add_course_schedule(course_id: int):
+    course = db.get_or_404(Course, course_id)
+    day_of_week = request.form.get("day_of_week", type=int)
+    start_time = (request.form.get("start_time") or "").strip()
+    end_time = (request.form.get("end_time") or "").strip()
+    open_time = (request.form.get("attendance_open_time") or "").strip()
+    close_time = (request.form.get("attendance_close_time") or "").strip()
+    classroom_id = _optional_int_field("classroom_id") or course.classroom_id
+
+    if day_of_week is None or not (0 <= day_of_week <= 6):
+        flash("Please select a valid day of the week.", "danger")
+        return redirect(url_for("admin.courses"))
+    if not (start_time and end_time and open_time and close_time):
+        flash("Class start/end times and attendance open/close window are required.", "danger")
+        return redirect(url_for("admin.courses"))
+    if close_time <= open_time:
+        flash("Attendance close time must be after attendance open time.", "danger")
+        return redirect(url_for("admin.courses"))
+
+    sched = ClassSchedule(
+        course_id=course.id,
+        classroom_id=classroom_id,
+        day_of_week=day_of_week,
+        start_time=start_time[:5],
+        end_time=end_time[:5],
+        attendance_open_time=open_time[:5],
+        attendance_close_time=close_time[:5],
+    )
+    db.session.add(sched)
+    db.session.commit()
+    flash(
+        f"Added schedule for {course.course_code} ({sched.day_name} {sched.start_time}-{sched.end_time}, "
+        f"attendance {sched.attendance_open_time}-{sched.attendance_close_time} PKT).",
+        "success",
+    )
+    return redirect(url_for("admin.courses"))
+
+
+@admin_bp.route("/courses/schedules/<int:schedule_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_course_schedule(schedule_id: int):
+    sched = db.get_or_404(ClassSchedule, schedule_id)
+    db.session.delete(sched)
+    db.session.commit()
+    flash("Class schedule removed.", "info")
     return redirect(url_for("admin.courses"))
 
 
@@ -478,6 +563,10 @@ def delete_course(course_id: int):
 # Attendance Reports & CSV Export
 # ---------------------------
 def _filtered_admin_records():
+    department_id = request.args.get("department_id", type=int)
+    semester_id = request.args.get("semester_id", type=int)
+    section_id = request.args.get("section_id", type=int)
+    teacher_id = request.args.get("teacher_id", type=int)
     course_id = request.args.get("course_id", type=int)
     student_id = request.args.get("student_id", type=int)
     date_from = (request.args.get("date_from") or "").strip()
@@ -489,6 +578,14 @@ def _filtered_admin_records():
         .join(User, AttendanceRecord.student_id == User.id)
     )
 
+    if department_id:
+        query = query.filter(Course.department_id == department_id)
+    if semester_id:
+        query = query.filter(Course.semester_id == semester_id)
+    if section_id:
+        query = query.filter(Course.section_id == section_id)
+    if teacher_id:
+        query = query.filter(Course.teacher_id == teacher_id)
     if course_id:
         query = query.filter(AttendanceSession.course_id == course_id)
     if student_id:
@@ -504,6 +601,10 @@ def _filtered_admin_records():
 
     records = query.order_by(AttendanceRecord.marked_at.desc()).all()
     filters = {
+        "department_id": department_id,
+        "semester_id": semester_id,
+        "section_id": section_id,
+        "teacher_id": teacher_id,
         "course_id": course_id,
         "student_id": student_id,
         "date_from": date_from,
@@ -522,17 +623,186 @@ def reports():
         .order_by(User.student_roll_no.asc(), User.full_name.asc())
         .all()
     )
+    teachers = User.query.filter_by(role="teacher").order_by(User.full_name.asc()).all()
+    departments = Department.query.order_by(Department.code.asc()).all()
+    semesters = Semester.query.order_by(Semester.number.asc()).all()
+    sections = Section.query.order_by(Section.name.asc()).all()
+
     subject_summary = build_subject_wise_summary(
         course_id=filters["course_id"],
         student_id=filters["student_id"],
+        teacher_id=filters["teacher_id"],
+        department_id=filters["department_id"],
+        semester_id=filters["semester_id"],
+        section_id=filters["section_id"],
     )
+    low_alerts = build_low_attendance_alerts(subject_summary, threshold=75.0)
+    analytics = build_grouped_analytics(subject_summary)
+
     return render_template(
         "admin/reports.html",
         records=records,
         subject_summary=subject_summary,
+        low_alerts=low_alerts,
+        analytics=analytics,
         courses=courses,
         students=students,
+        teachers=teachers,
+        departments=departments,
+        semesters=semesters,
+        sections=sections,
         filters=filters,
+    )
+
+
+@admin_bp.route("/reports/<int:record_id>/edit", methods=["POST"])
+@role_required("admin")
+def edit_attendance_record(record_id: int):
+    """Allow Admin to correct an attendance record with a mandatory audit log entry."""
+    from flask_login import current_user
+
+    rec = db.get_or_404(AttendanceRecord, record_id)
+    new_status = (request.form.get("status") or "").strip().lower()
+    reason = (request.form.get("reason") or "").strip()
+
+    if new_status not in ("present", "absent", "late"):
+        flash("Status must be present, late, or absent.", "danger")
+        return redirect(url_for("admin.reports"))
+    if len(reason) < 5:
+        flash("A mandatory correction reason (at least 5 characters) is required.", "danger")
+        return redirect(url_for("admin.reports"))
+
+    old_status = rec.status
+    now = utc_now()
+    rec.status = new_status
+    rec.updated_by_id = current_user.id
+    rec.updated_reason = reason[:300]
+    rec.updated_at = now
+    rec.verification_result = (
+        f"Admin correction ({old_status}->{new_status}) by {current_user.full_name}: {reason}"
+    )[:255]
+
+    audit = AttendanceAuditLog(
+        student_id=rec.student_id,
+        course_id=rec.session.course_id,
+        session_id=rec.session_id,
+        submitted_code=rec.session.session_code,
+        event_type="admin_correction",
+        rejection_category="admin_correction",
+        reason=f"Changed status {old_status} -> {new_status}: {reason}"[:300],
+        distance_meters=rec.distance_meters,
+        face_confidence=rec.face_confidence,
+        review_status="approved",
+        reviewed_by_id=current_user.id,
+        review_reason=reason[:300],
+        reviewed_at=now,
+        created_at=now,
+    )
+    db.session.add(audit)
+    db.session.commit()
+    flash(
+        f"Updated attendance record for {rec.student.full_name} ({old_status} -> {new_status}) and logged in Audit Logs.",
+        "success",
+    )
+    return redirect(url_for("admin.reports"))
+
+
+@admin_bp.route("/reports/export/excel")
+@role_required("admin")
+def export_reports_excel():
+    _, filters = _filtered_admin_records()
+    rows = build_subject_wise_summary(
+        course_id=filters["course_id"],
+        student_id=filters["student_id"],
+        teacher_id=filters["teacher_id"],
+        department_id=filters["department_id"],
+        semester_id=filters["semester_id"],
+        section_id=filters["section_id"],
+    )
+    headers = [
+        "Subject Code",
+        "Subject Name",
+        "Dept / Sem / Sec",
+        "Teacher",
+        "Roll No",
+        "Student Name",
+        "Total Classes",
+        "Present",
+        "Absent",
+        "Attendance (%)",
+    ]
+    data_rows = [
+        [
+            r["course"].course_code,
+            r["course"].course_name,
+            r["course"].academic_label,
+            r["course"].teacher.full_name if r["course"].teacher else "Unassigned",
+            r["student"].student_roll_no or "",
+            r["student"].full_name,
+            r["total_classes"],
+            r["present_classes"],
+            r["absent_classes"],
+            r["attendance_percentage"],
+        ]
+        for r in rows
+    ]
+    xlsx = build_excel_bytes("University Subject Attendance", headers, data_rows)
+    filename = f"attendance_report_{pkt_now().strftime('%Y%m%d_%H%M%S')}_PKT.xlsx"
+    return Response(
+        xlsx,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@admin_bp.route("/reports/export/pdf")
+@role_required("admin")
+def export_reports_pdf():
+    _, filters = _filtered_admin_records()
+    rows = build_subject_wise_summary(
+        course_id=filters["course_id"],
+        student_id=filters["student_id"],
+        teacher_id=filters["teacher_id"],
+        department_id=filters["department_id"],
+        semester_id=filters["semester_id"],
+        section_id=filters["section_id"],
+    )
+    headers = [
+        "Code",
+        "Subject",
+        "Academic",
+        "Student",
+        "Roll No",
+        "Total",
+        "Present",
+        "Absent",
+        "Att %",
+    ]
+    data_rows = [
+        [
+            r["course"].course_code,
+            r["course"].course_name,
+            r["course"].academic_label,
+            r["student"].full_name,
+            r["student"].student_roll_no or "",
+            r["total_classes"],
+            r["present_classes"],
+            r["absent_classes"],
+            f"{r['attendance_percentage']:.1f}%",
+        ]
+        for r in rows
+    ]
+    pdf_bytes = build_pdf_bytes(
+        "SmartAttend AI - University Attendance Report",
+        "Subject-Wise Attendance Summary (PKT)",
+        headers,
+        data_rows,
+    )
+    filename = f"attendance_report_{pkt_now().strftime('%Y%m%d_%H%M%S')}_PKT.pdf"
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 
@@ -722,7 +992,7 @@ def audit_logs():
         query = query.filter(AttendanceAuditLog.student_id == student_id)
     if category:
         query = query.filter(AttendanceAuditLog.rejection_category == category)
-    if event_type in ("rejected", "manual_approval"):
+    if event_type in ("rejected", "manual_approval", "teacher_correction", "admin_correction"):
         query = query.filter(AttendanceAuditLog.event_type == event_type)
     if date_from:
         bounds = pkt_date_to_utc_range(date_from)
@@ -747,15 +1017,23 @@ def audit_logs():
         ("multiple_faces", "Multiple Faces"),
         ("face_not_enrolled", "Face Not Enrolled"),
         ("face_quality", "Poor Face Image"),
-        ("outside_campus", "Outside Campus"),
+        ("outside_campus", "Outside Campus / Classroom"),
+        ("poor_gps_accuracy", "Unreliable GPS Accuracy"),
         ("location_missing", "Location Missing"),
         ("geofence_unconfigured", "Geofence Unconfigured"),
+        ("qr_expired_token", "Expired Dynamic QR"),
+        ("qr_revoked", "Revoked / Reused QR"),
+        ("outside_time_window", "Outside Time Window"),
+        ("impossible_travel", "Impossible Travel (Suspicious)"),
+        ("rate_limited", "Rate Limited"),
         ("expired_code", "Expired QR/Code"),
         ("closed_session", "Closed Session"),
         ("invalid_code", "Invalid Code"),
         ("not_enrolled", "Not Enrolled"),
         ("duplicate", "Duplicate Attempt"),
         ("manual_approval", "Manual Approval"),
+        ("teacher_correction", "Teacher Correction"),
+        ("admin_correction", "Admin Correction"),
     ]
 
     return render_template(
@@ -773,3 +1051,276 @@ def audit_logs():
             "date_to": date_to,
         },
     )
+
+
+# ---------------------------
+# Manage Departments, Semesters & Sections (Dynamic Academic Hierarchy)
+# ---------------------------
+@admin_bp.route("/academics")
+@role_required("admin")
+def academics():
+    departments = Department.query.order_by(Department.code.asc()).all()
+    semesters = Semester.query.order_by(Semester.number.asc()).all()
+    sections = Section.query.order_by(Section.name.asc()).all()
+    return render_template(
+        "admin/academics.html",
+        departments=departments,
+        semesters=semesters,
+        sections=sections,
+    )
+
+
+@admin_bp.route("/academics/departments/add", methods=["POST"])
+@role_required("admin")
+def add_department():
+    code = (request.form.get("code") or "").strip().upper()
+    name = (request.form.get("name") or "").strip()
+    if not code or not name:
+        flash("Department code and name are required.", "danger")
+        return redirect(url_for("admin.academics"))
+    if Department.query.filter(or_(Department.code.ilike(code), Department.name.ilike(name))).first():
+        flash(f"Department '{code}' or '{name}' already exists.", "danger")
+        return redirect(url_for("admin.academics"))
+    db.session.add(Department(code=code, name=name))
+    db.session.commit()
+    flash(f"Department '{code} — {name}' created.", "success")
+    return redirect(url_for("admin.academics"))
+
+
+@admin_bp.route("/academics/departments/<int:dept_id>/edit", methods=["POST"])
+@role_required("admin")
+def edit_department(dept_id: int):
+    dept = db.get_or_404(Department, dept_id)
+    code = (request.form.get("code") or "").strip().upper()
+    name = (request.form.get("name") or "").strip()
+    if not code or not name:
+        flash("Department code and name are required.", "danger")
+        return redirect(url_for("admin.academics"))
+    dup = Department.query.filter(
+        or_(Department.code.ilike(code), Department.name.ilike(name)),
+        Department.id != dept.id,
+    ).first()
+    if dup:
+        flash("Another department already uses that code or name.", "danger")
+        return redirect(url_for("admin.academics"))
+    dept.code = code
+    dept.name = name
+    db.session.commit()
+    flash(f"Updated department '{code}'.", "success")
+    return redirect(url_for("admin.academics"))
+
+
+@admin_bp.route("/academics/departments/<int:dept_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_department(dept_id: int):
+    dept = db.get_or_404(Department, dept_id)
+    Course.query.filter_by(department_id=dept.id).update(
+        {Course.department_id: None}, synchronize_session=False
+    )
+    User.query.filter_by(department_id=dept.id).update(
+        {User.department_id: None}, synchronize_session=False
+    )
+    db.session.delete(dept)
+    db.session.commit()
+    flash(f"Department '{dept.code}' deleted.", "info")
+    return redirect(url_for("admin.academics"))
+
+
+@admin_bp.route("/academics/semesters/add", methods=["POST"])
+@role_required("admin")
+def add_semester():
+    number = request.form.get("number", type=int)
+    name = (request.form.get("name") or "").strip()
+    if number is None or not (1 <= number <= 12):
+        flash("Semester number must be between 1 and 12.", "danger")
+        return redirect(url_for("admin.academics"))
+    if not name:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(number if number < 20 else number % 10, "th")
+        name = f"{number}{suffix} Semester"
+    if Semester.query.filter(or_(Semester.number == number, Semester.name.ilike(name))).first():
+        flash(f"Semester {number} already exists.", "danger")
+        return redirect(url_for("admin.academics"))
+    db.session.add(Semester(number=number, name=name))
+    db.session.commit()
+    flash(f"Added '{name}'.", "success")
+    return redirect(url_for("admin.academics"))
+
+
+@admin_bp.route("/academics/semesters/<int:sem_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_semester(sem_id: int):
+    sem = db.get_or_404(Semester, sem_id)
+    Course.query.filter_by(semester_id=sem.id).update(
+        {Course.semester_id: None}, synchronize_session=False
+    )
+    User.query.filter_by(semester_id=sem.id).update(
+        {User.semester_id: None}, synchronize_session=False
+    )
+    db.session.delete(sem)
+    db.session.commit()
+    flash(f"Deleted '{sem.name}'.", "info")
+    return redirect(url_for("admin.academics"))
+
+
+@admin_bp.route("/academics/sections/add", methods=["POST"])
+@role_required("admin")
+def add_section():
+    name = (request.form.get("name") or "").strip().upper()
+    if not name:
+        flash("Section name is required.", "danger")
+        return redirect(url_for("admin.academics"))
+    if Section.query.filter(Section.name.ilike(name)).first():
+        flash(f"Section '{name}' already exists.", "danger")
+        return redirect(url_for("admin.academics"))
+    db.session.add(Section(name=name))
+    db.session.commit()
+    flash(f"Section '{name}' created.", "success")
+    return redirect(url_for("admin.academics"))
+
+
+@admin_bp.route("/academics/sections/<int:sec_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_section(sec_id: int):
+    sec = db.get_or_404(Section, sec_id)
+    Course.query.filter_by(section_id=sec.id).update(
+        {Course.section_id: None}, synchronize_session=False
+    )
+    User.query.filter_by(section_id=sec.id).update(
+        {User.section_id: None}, synchronize_session=False
+    )
+    db.session.delete(sec)
+    db.session.commit()
+    flash(f"Section '{sec.name}' deleted.", "info")
+    return redirect(url_for("admin.academics"))
+
+
+# ---------------------------
+# Manage Classrooms & Classroom-Level GPS / BLE Beacons
+# ---------------------------
+@admin_bp.route("/classrooms")
+@role_required("admin")
+def classrooms():
+    room_list = Classroom.query.order_by(Classroom.name.asc()).all()
+    return render_template("admin/classrooms.html", classrooms=room_list)
+
+
+def _parse_classroom_gps():
+    lat_raw = (request.form.get("latitude") or "").strip()
+    lon_raw = (request.form.get("longitude") or "").strip()
+    lat = None
+    lon = None
+    if lat_raw or lon_raw:
+        if not (lat_raw and lon_raw):
+            return None, None, "Provide both latitude and longitude together."
+        try:
+            lat = float(lat_raw)
+            lon = float(lon_raw)
+        except ValueError:
+            return None, None, "Latitude and longitude must be valid decimal numbers."
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            return None, None, "Coordinates are out of valid bounds."
+    return lat, lon, None
+
+
+@admin_bp.route("/classrooms/add", methods=["POST"])
+@role_required("admin")
+def add_classroom():
+    name = (request.form.get("name") or "").strip()
+    building = (request.form.get("building") or "").strip() or None
+    ble_uuid = (request.form.get("ble_beacon_uuid") or "").strip() or None
+    try:
+        radius = float(request.form.get("radius_meters") or 20.0)
+        max_acc = float(request.form.get("max_accuracy_meters") or 50.0)
+    except ValueError:
+        flash("Radius and max GPS accuracy must be numeric.", "danger")
+        return redirect(url_for("admin.classrooms"))
+
+    if not name:
+        flash("Classroom name is required.", "danger")
+        return redirect(url_for("admin.classrooms"))
+    if Classroom.query.filter(Classroom.name.ilike(name)).first():
+        flash(f"Classroom '{name}' already exists.", "danger")
+        return redirect(url_for("admin.classrooms"))
+    if not (5 <= radius <= 5000):
+        flash("Classroom geofence radius must be between 5 and 5,000 meters.", "danger")
+        return redirect(url_for("admin.classrooms"))
+
+    lat, lon, err = _parse_classroom_gps()
+    if err:
+        flash(err, "danger")
+        return redirect(url_for("admin.classrooms"))
+
+    room = Classroom(
+        name=name,
+        building=building,
+        latitude=lat,
+        longitude=lon,
+        radius_meters=radius,
+        max_accuracy_meters=max(5.0, min(500.0, max_acc)),
+        ble_beacon_uuid=ble_uuid,
+    )
+    db.session.add(room)
+    db.session.commit()
+    flash(f"Classroom '{name}' created.", "success")
+    return redirect(url_for("admin.classrooms"))
+
+
+@admin_bp.route("/classrooms/<int:room_id>/edit", methods=["POST"])
+@role_required("admin")
+def edit_classroom(room_id: int):
+    room = db.get_or_404(Classroom, room_id)
+    name = (request.form.get("name") or "").strip()
+    building = (request.form.get("building") or "").strip() or None
+    ble_uuid = (request.form.get("ble_beacon_uuid") or "").strip() or None
+    try:
+        radius = float(request.form.get("radius_meters") or room.radius_meters)
+        max_acc = float(request.form.get("max_accuracy_meters") or room.max_accuracy_meters)
+    except ValueError:
+        flash("Radius and max GPS accuracy must be numeric.", "danger")
+        return redirect(url_for("admin.classrooms"))
+
+    if not name:
+        flash("Classroom name is required.", "danger")
+        return redirect(url_for("admin.classrooms"))
+    dup = Classroom.query.filter(Classroom.name.ilike(name), Classroom.id != room.id).first()
+    if dup:
+        flash(f"Another classroom already uses name '{name}'.", "danger")
+        return redirect(url_for("admin.classrooms"))
+    if not (5 <= radius <= 5000):
+        flash("Classroom geofence radius must be between 5 and 5,000 meters.", "danger")
+        return redirect(url_for("admin.classrooms"))
+
+    lat, lon, err = _parse_classroom_gps()
+    if err:
+        flash(err, "danger")
+        return redirect(url_for("admin.classrooms"))
+
+    room.name = name
+    room.building = building
+    room.latitude = lat
+    room.longitude = lon
+    room.radius_meters = radius
+    room.max_accuracy_meters = max(5.0, min(500.0, max_acc))
+    room.ble_beacon_uuid = ble_uuid
+    db.session.commit()
+    flash(f"Updated classroom '{room.name}'.", "success")
+    return redirect(url_for("admin.classrooms"))
+
+
+@admin_bp.route("/classrooms/<int:room_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_classroom(room_id: int):
+    room = db.get_or_404(Classroom, room_id)
+    Course.query.filter_by(classroom_id=room.id).update(
+        {Course.classroom_id: None}, synchronize_session=False
+    )
+    AttendanceSession.query.filter_by(classroom_id=room.id).update(
+        {AttendanceSession.classroom_id: None}, synchronize_session=False
+    )
+    ClassSchedule.query.filter_by(classroom_id=room.id).update(
+        {ClassSchedule.classroom_id: None}, synchronize_session=False
+    )
+    db.session.delete(room)
+    db.session.commit()
+    flash(f"Classroom '{room.name}' deleted.", "info")
+    return redirect(url_for("admin.classrooms"))

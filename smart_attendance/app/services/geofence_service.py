@@ -10,6 +10,7 @@ class GeofenceResult:
     distance_meters: float | None
     radius_meters: float
     message: str
+    error_category: str | None = None
 
 
 def calculate_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -34,12 +35,13 @@ def verify_geofence(
     campus_lon: float | None,
     radius_meters: float,
     enabled: bool = True,
+    gps_accuracy_meters: float | str | None = None,
+    max_accuracy_meters: float | None = None,
+    zone_name: str = "campus",
 ) -> GeofenceResult:
     """
-    Validate student browser coordinates against the configured campus geofence.
-
-    Note: Browser geolocation relies on device GPS/Wi-Fi/IP estimation and can vary in
-    accuracy; it serves as an additional attendance validation layer rather than absolute proof.
+    Validate student browser coordinates (and GPS accuracy when supplied) against
+    the configured classroom or campus geofence.
     """
     if not enabled:
         return GeofenceResult(
@@ -54,9 +56,10 @@ def verify_geofence(
             passed=False,
             distance_meters=None,
             radius_meters=float(radius_meters),
+            error_category="geofence_unconfigured",
             message=(
-                "Campus geofence location is not configured yet. Please ask the administrator "
-                "to set the university campus GPS coordinates in Geofence & AI Settings."
+                "Campus/classroom geofence location is not configured yet. Please ask the administrator "
+                "to set GPS coordinates in Classrooms or Geofence & AI Settings."
             ),
         )
 
@@ -65,6 +68,7 @@ def verify_geofence(
             passed=False,
             distance_meters=None,
             radius_meters=float(radius_meters),
+            error_category="location_missing",
             message="Location data is required. Please allow browser location access and try again.",
         )
 
@@ -78,6 +82,7 @@ def verify_geofence(
             passed=False,
             distance_meters=None,
             radius_meters=float(radius_meters),
+            error_category="location_missing",
             message="Invalid GPS coordinates received from browser.",
         )
 
@@ -86,6 +91,7 @@ def verify_geofence(
             passed=False,
             distance_meters=None,
             radius_meters=float(radius_meters),
+            error_category="location_missing",
             message="GPS coordinates are out of valid latitude/longitude bounds.",
         )
 
@@ -94,26 +100,46 @@ def verify_geofence(
             passed=False,
             distance_meters=None,
             radius_meters=float(radius_meters),
-            message="Configured campus coordinates are out of valid bounds.",
+            error_category="geofence_unconfigured",
+            message="Configured geofence coordinates are out of valid bounds.",
         )
 
     distance = calculate_distance_meters(lat, lon, c_lat, c_lon)
     rounded_dist = round(distance, 1)
+
+    # Check GPS accuracy if provided and a maximum accuracy threshold is active
+    if gps_accuracy_meters not in (None, "") and max_accuracy_meters is not None:
+        try:
+            acc = float(gps_accuracy_meters)
+            if acc > float(max_accuracy_meters):
+                return GeofenceResult(
+                    passed=False,
+                    distance_meters=rounded_dist,
+                    radius_meters=float(radius_meters),
+                    error_category="poor_gps_accuracy",
+                    message=(
+                        f"Unreliable GPS accuracy (±{round(acc, 1)}m exceeds allowed ±{int(max_accuracy_meters)}m). "
+                        "Enable High Accuracy GPS or move closer to a window and retry."
+                    ),
+                )
+        except (TypeError, ValueError):
+            pass
 
     if distance <= float(radius_meters):
         return GeofenceResult(
             passed=True,
             distance_meters=rounded_dist,
             radius_meters=float(radius_meters),
-            message=f"Inside campus boundary ({rounded_dist}m from campus center, limit {int(radius_meters)}m).",
+            message=f"Inside {zone_name} boundary ({rounded_dist}m from center, limit {int(radius_meters)}m).",
         )
 
     return GeofenceResult(
         passed=False,
         distance_meters=rounded_dist,
         radius_meters=float(radius_meters),
+        error_category="outside_campus",
         message=(
-            f"Location rejected: you are {rounded_dist}m from campus center "
+            f"Location rejected: you are {rounded_dist}m from {zone_name} "
             f"(maximum allowed radius is {int(radius_meters)}m)."
         ),
     )

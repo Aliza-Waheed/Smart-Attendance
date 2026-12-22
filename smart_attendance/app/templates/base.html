@@ -43,6 +43,12 @@
                 <a class="sidebar-link {% if request.endpoint == 'admin.courses' %}active{% endif %}" href="{{ url_for('admin.courses') }}">
                     <i class="bi bi-journal-bookmark-fill"></i><span>Manage Courses</span>
                 </a>
+                <a class="sidebar-link {% if request.endpoint == 'admin.academics' %}active{% endif %}" href="{{ url_for('admin.academics') }}">
+                    <i class="bi bi-diagram-3-fill"></i><span>Academics</span>
+                </a>
+                <a class="sidebar-link {% if request.endpoint == 'admin.classrooms' %}active{% endif %}" href="{{ url_for('admin.classrooms') }}">
+                    <i class="bi bi-door-open-fill"></i><span>Classrooms &amp; GPS</span>
+                </a>
                 <div class="nav-section-label mt-3">Analytics &amp; Config</div>
                 <a class="sidebar-link {% if request.endpoint == 'admin.reports' %}active{% endif %}" href="{{ url_for('admin.reports') }}">
                     <i class="bi bi-file-earmark-bar-graph-fill"></i><span>Attendance Reports</span>
@@ -69,6 +75,9 @@
                 <a class="sidebar-link {% if request.endpoint in ('teacher.sessions', 'teacher.session_detail') %}active{% endif %}" href="{{ url_for('teacher.sessions') }}">
                     <i class="bi bi-clock-history"></i><span>My Sessions</span>
                 </a>
+                <a class="sidebar-link {% if request.endpoint == 'teacher.schedules' %}active{% endif %}" href="{{ url_for('teacher.schedules') }}">
+                    <i class="bi bi-calendar-week-fill"></i><span>Schedules &amp; Roster</span>
+                </a>
                 <a class="sidebar-link {% if request.endpoint == 'teacher.reports' %}active{% endif %}" href="{{ url_for('teacher.reports') }}">
                     <i class="bi bi-file-earmark-spreadsheet-fill"></i><span>Attendance Reports</span>
                 </a>
@@ -84,6 +93,9 @@
                 <div class="nav-section-label">Student Portal</div>
                 <a class="sidebar-link {% if request.endpoint == 'student.dashboard' %}active{% endif %}" href="{{ url_for('student.dashboard') }}">
                     <i class="bi bi-grid-1x2-fill"></i><span>Dashboard</span>
+                </a>
+                <a class="sidebar-link {% if request.endpoint == 'student.subjects' %}active{% endif %}" href="{{ url_for('student.subjects') }}">
+                    <i class="bi bi-journal-plus"></i><span>Enroll Subjects</span>
                 </a>
                 <a class="sidebar-link {% if request.endpoint == 'student.mark_attendance' %}active{% endif %}" href="{{ url_for('student.mark_attendance') }}">
                     <i class="bi bi-qr-code-scan"></i><span>Mark Attendance</span>

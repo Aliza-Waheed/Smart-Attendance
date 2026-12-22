@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Session {{ att_session.session_code }}{% endblock %}
 {% block page_title %}{{ att_session.course.course_code }} — {{ att_session.title }}{% endblock %}
-{% block page_subtitle %}<p class="text-muted small mb-0">{{ att_session.course.course_name }} &bull; Started {{ att_session.starts_at|pkt_short }}</p>{% endblock %}
+{% block page_subtitle %}
+<p class="text-muted small mb-0">
+    {{ att_session.course.course_name }}
+    {% if att_session.effective_classroom %} &bull; <i class="bi bi-geo-alt"></i> {{ att_session.effective_classroom.name }}{% endif %}
+    &bull; Started {{ att_session.starts_at|pkt_short }}
+    {% if att_session.attendance_opens_at %} &bull; Window: {{ att_session.attendance_opens_at|pkt_time }} – {{ att_session.expires_at|pkt_time }}{% endif %}
+</p>
+{% endblock %}
 
 {% block content %}
 <div class="row g-4">
@@ -15,9 +22,29 @@
                 </span>
             </div>
 
-            <div class="qr-showcase mb-3">
-                <img src="{{ qr_data_uri }}" alt="Session QR Code {{ att_session.session_code }}" class="img-fluid" style="width: 240px; height: 240px;">
+            <div class="qr-showcase mb-2">
+                <img
+                    id="dynamicQrImage"
+                    src="{{ qr_data_uri }}"
+                    alt="Dynamic Session QR Code {{ att_session.session_code }}"
+                    class="img-fluid"
+                    style="width: 240px; height: 240px;"
+                    data-qr-token-url="{{ url_for('teacher.session_qr_token', session_id=att_session.id) }}"
+                    data-rotation-seconds="{{ att_session.qr_rotation_seconds or 25 }}"
+                >
             </div>
+
+            {% if att_session.is_open %}
+            <div class="small mb-3">
+                <span class="badge badge-soft-info">
+                    <i class="bi bi-arrow-repeat me-1"></i>Dynamic QR rotates in <strong id="qrRotateCountdown">{{ att_session.qr_rotation_seconds or 25 }}s</strong>
+                </span>
+                <button type="button" id="refreshQrNowBtn" class="btn btn-link btn-sm p-0 ms-2 text-decoration-none">Refresh Now</button>
+                <div class="text-muted mt-1" style="font-size: 0.74rem;">
+                    Anti-proxy token: <code id="activeQrTokenText">{{ active_qr_token.token if active_qr_token else att_session.session_code }}</code> (screenshots expire automatically)
+                </div>
+            </div>
+            {% endif %}
 
             <div class="small text-muted mb-1">Manual Fallback Code</div>
             <div class="mb-3 d-flex justify-content-center align-items-center gap-2">
@@ -124,10 +151,15 @@
         </div>
 
         <!-- Not Yet Marked -->
-        <div class="card-clean">
+        <div class="card-clean mb-4">
             <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-                <h2 class="h6 fw-bold mb-0"><i class="bi bi-hourglass-split text-warning me-2"></i>Not Yet Marked</h2>
-                <span class="badge badge-soft-secondary" id="absentCounter">{{ absent_students|length }} students</span>
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-hourglass-split text-warning me-2"></i>Not Yet Marked (Absent)</h2>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge badge-soft-secondary" id="absentCounter">{{ absent_students|length }} students</span>
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#correctAttendanceModal">
+                        <i class="bi bi-pencil-square me-1"></i>Correct Attendance
+                    </button>
+                </div>
             </div>
             <div class="p-3" id="absentStudentsContainer">
                 {% if absent_students %}
@@ -143,6 +175,77 @@
                 {% endif %}
             </div>
         </div>
+
+        <!-- Pending / Suspicious Verification Attempts -->
+        <div class="card-clean">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-shield-exclamation text-danger me-2"></i>Pending &amp; Suspicious Attempts</h2>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge badge-soft-warning" id="pendingCounter">{{ pending_logs|length }} pending</span>
+                    <a href="{{ url_for('teacher.manual_review', course_id=att_session.course_id) }}" class="small fw-semibold text-decoration-none">Review All &rarr;</a>
+                </div>
+            </div>
+            <div class="p-3" id="pendingAttemptsContainer">
+                {% if pending_logs %}
+                <ul class="list-group list-group-flush small">
+                    {% for lg in pending_logs %}
+                    <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <span class="fw-semibold">{{ lg.student.full_name }}</span>
+                            <span class="text-muted font-monospace">({{ lg.student.student_roll_no or '' }})</span>
+                            {% if lg.is_suspicious %}<span class="badge bg-danger ms-1">Suspicious</span>{% endif %}
+                            <div class="text-muted">{{ lg.category_label }} — {{ lg.reason }}</div>
+                        </div>
+                        <span class="text-muted text-nowrap">{{ lg.created_at|pkt_time }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                    <div class="small text-muted">No pending or suspicious verification attempts in this session.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Teacher Manual Attendance Correction Modal -->
+<div class="modal fade" id="correctAttendanceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('teacher.correct_session_attendance', session_id=att_session.id) }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Manual Attendance Correction</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Enrolled Student *</label>
+                    <select name="student_id" class="form-select" required>
+                        <option value="">-- Select Student --</option>
+                        {% for st in enrolled_students %}
+                            <option value="{{ st.id }}">{{ st.student_roll_no or '' }} — {{ st.full_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Attendance Status *</label>
+                    <select name="status" class="form-select" required>
+                        <option value="present">Present</option>
+                        <option value="late">Late</option>
+                        <option value="absent">Absent (Remove Record)</option>
+                    </select>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label small fw-semibold">Mandatory Correction Reason *</label>
+                    <textarea name="reason" class="form-control" rows="3" minlength="5" required placeholder="e.g. Student physically present in class; mobile camera malfunction."></textarea>
+                    <div class="form-text">All manual corrections are permanently logged in the audit trail.</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm">Save Correction</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endblock %}
@@ -188,6 +291,49 @@ document.addEventListener("DOMContentLoaded", () => {
             clearInterval(countdownInterval);
         }
     }, 1000);
+
+    // Dynamic QR auto-rotation while session is open
+    const qrImg = document.getElementById("dynamicQrImage");
+    const qrTokenUrl = qrImg?.dataset.qrTokenUrl || "";
+    const qrRotationSecs = parseInt(qrImg?.dataset.rotationSeconds || "25", 10);
+    const qrRotateCountdownEl = document.getElementById("qrRotateCountdown");
+    const activeQrTokenText = document.getElementById("activeQrTokenText");
+    const refreshQrNowBtn = document.getElementById("refreshQrNowBtn");
+    const pendingCounterEl = document.getElementById("pendingCounter");
+    const pendingContainerEl = document.getElementById("pendingAttemptsContainer");
+
+    let qrNextRotate = qrRotationSecs;
+
+    async function fetchDynamicQr(force = false) {
+        if (!qrImg || !qrTokenUrl) return;
+        try {
+            const res = await fetch(force ? `${qrTokenUrl}?force=1` : qrTokenUrl);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.active && data.qr_data_uri) {
+                qrImg.src = data.qr_data_uri;
+                if (activeQrTokenText) activeQrTokenText.textContent = data.token;
+                qrNextRotate = Math.max(5, data.expires_in_seconds || qrRotationSecs);
+            }
+        } catch (_) {}
+    }
+
+    if (refreshQrNowBtn) {
+        refreshQrNowBtn.addEventListener("click", () => fetchDynamicQr(true));
+    }
+
+    if (sessionIsOpen && qrTokenUrl) {
+        setInterval(() => {
+            qrNextRotate -= 1;
+            if (qrNextRotate <= 0) {
+                fetchDynamicQr(false);
+                qrNextRotate = qrRotationSecs;
+            }
+            if (qrRotateCountdownEl) {
+                qrRotateCountdownEl.textContent = `${qrNextRotate}s`;
+            }
+        }, 1000);
+    }
 
     // Poll live attendance updates every 5 seconds while session is open
     if (sessionIsOpen && liveUrl) {
@@ -244,6 +390,33 @@ document.addEventListener("DOMContentLoaded", () => {
                                 )
                                 .join("") +
                             "</div>";
+                    }
+                }
+                if (pendingCounterEl && typeof data.pending_count === "number") {
+                    pendingCounterEl.textContent = `${data.pending_count} pending`;
+                }
+                if (pendingContainerEl && Array.isArray(data.pending_attempts)) {
+                    if (data.pending_attempts.length === 0) {
+                        pendingContainerEl.innerHTML =
+                            '<div class="small text-muted">No pending or suspicious verification attempts in this session.</div>';
+                    } else {
+                        pendingContainerEl.innerHTML =
+                            '<ul class="list-group list-group-flush small">' +
+                            data.pending_attempts
+                                .map(
+                                    (lg) => `
+                                    <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                                        <div>
+                                            <span class="fw-semibold">${escapeHtml(lg.student_name)}</span>
+                                            <span class="text-muted font-monospace">(${escapeHtml(lg.roll_no)})</span>
+                                            ${lg.is_suspicious ? '<span class="badge bg-danger ms-1">Suspicious</span>' : ''}
+                                            <div class="text-muted">${escapeHtml(lg.category)}</div>
+                                        </div>
+                                        <span class="text-muted text-nowrap">${escapeHtml(lg.time)}</span>
+                                    </li>`
+                                )
+                                .join("") +
+                            "</ul>";
                     }
                 }
             } catch (_) {}

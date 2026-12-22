@@ -5,8 +5,11 @@
 <p class="text-muted small mb-0">
     {{ current_user.full_name }}
     {% if current_user.student_roll_no %}&bull; {{ current_user.student_roll_no }}{% endif %}
-    &bull; <a href="{{ url_for('student.profile') }}" class="text-decoration-none">View Profile</a>
-    &bull; <a href="{{ url_for('auth.change_password') }}" class="text-decoration-none">Change Password</a>
+    &bull; <strong>{{ current_user.department_display }}</strong>
+    {% if current_user.semester_obj %}&bull; {{ current_user.semester_obj.name }}{% endif %}
+    {% if current_user.section_obj %}&bull; Sec {{ current_user.section_obj.name }}{% endif %}
+    &bull; <a href="{{ url_for('student.subjects') }}" class="text-decoration-none fw-semibold">Enroll Subjects</a>
+    &bull; <a href="{{ url_for('student.profile') }}" class="text-decoration-none">Profile</a>
 </p>
 {% endblock %}
 
@@ -151,7 +154,10 @@
                     </div>
                 </div>
                 {% else %}
-                <div class="text-center text-muted py-4 small">You are not enrolled in any subjects yet.</div>
+                <div class="text-center text-muted py-4 small">
+                    You are not enrolled in any subjects yet.
+                    <div class="mt-2"><a href="{{ url_for('student.subjects') }}" class="btn btn-primary btn-sm">Browse &amp; Enroll in Subjects</a></div>
+                </div>
                 {% endfor %}
             </div>
         </div>
@@ -199,6 +205,50 @@
                 </table>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- Upcoming Class Schedules -->
+<div class="card-clean mt-4">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-calendar-week-fill text-primary me-2"></i>Upcoming Class Schedules &amp; Attendance Windows (PKT)</h2>
+        <span class="small text-muted">Today: <strong>{{ day_names[today_dow] }}</strong></span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Day</th>
+                    <th>Subject</th>
+                    <th>Class Time</th>
+                    <th>Attendance Window</th>
+                    <th>Classroom</th>
+                    <th>Teacher</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sch in upcoming_schedules %}
+                <tr class="{% if sch.day_of_week == today_dow %}table-primary bg-opacity-10{% endif %}">
+                    <td class="fw-semibold text-nowrap">
+                        {{ sch.day_label }}
+                        {% if sch.day_of_week == today_dow %}<span class="badge bg-primary ms-1">Today</span>{% endif %}
+                    </td>
+                    <td>
+                        <span class="badge badge-soft-info">{{ sch.course.course_code }}</span>
+                        <span class="fw-semibold ms-1">{{ sch.course.course_name }}</span>
+                    </td>
+                    <td class="small font-monospace text-nowrap">{{ sch.start_time }} – {{ sch.end_time }}</td>
+                    <td class="small font-monospace text-nowrap text-primary fw-semibold">{{ sch.attendance_open_time }} – {{ sch.attendance_close_time }} PKT</td>
+                    <td class="small">{{ sch.course.classroom.name if sch.course.classroom else 'Campus Default' }}</td>
+                    <td class="small text-muted">{{ sch.course.teacher.full_name if sch.course.teacher else 'Unassigned' }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4 small">No class schedules configured yet for your enrolled subjects.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 {% endblock %}

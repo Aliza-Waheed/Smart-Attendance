@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Student Registration{% endblock %}
+
+{% block guest_content %}
+<div class="auth-page">
+    <div class="auth-card row g-0" style="max-width: 980px;">
+        <!-- Left Brand Panel -->
+        <div class="col-lg-4 auth-hero">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-4">
+                    <span class="brand-icon"><i class="bi bi-person-bounding-box"></i></span>
+                    <div>
+                        <div class="fw-bold fs-5 lh-1">SmartAttend AI</div>
+                        <small class="text-white-50">University Portal</small>
+                    </div>
+                </div>
+                <h2 class="h4 fw-bold mb-3">Student Registration</h2>
+                <p class="text-white-50 small mb-4">
+                    Complete your academic profile to view and enroll in subjects assigned to your
+                    department, semester, and section.
+                </p>
+
+                <div class="auth-feature-item">
+                    <span class="auth-feature-icon"><i class="bi bi-mortarboard"></i></span>
+                    <div>
+                        <div class="fw-semibold small">Dynamic Academic Placement</div>
+                        <div class="text-white-50" style="font-size: 0.78rem;">Subjects automatically match your Department, Semester, and Section.</div>
+                    </div>
+                </div>
+                <div class="auth-feature-item mb-0">
+                    <span class="auth-feature-icon"><i class="bi bi-shield-check"></i></span>
+                    <div>
+                        <div class="fw-semibold small">Anti-Proxy Verification</div>
+                        <div class="text-white-50" style="font-size: 0.78rem;">Classroom GPS, rotating QR codes, and biometric face matching.</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-4 mt-4 border-top border-white border-opacity-10 small text-white-50">
+                Already registered?
+                <a href="{{ url_for('auth.login') }}" class="text-white fw-semibold">Sign in here</a>
+            </div>
+        </div>
+
+        <!-- Right Registration Form -->
+        <div class="col-lg-8 p-4 p-md-5">
+            <div class="mb-3">
+                <h3 class="fw-bold mb-1">Create your student account</h3>
+                <p class="text-muted small mb-0">All fields are required to activate your subject portal.</p>
+            </div>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }} py-2 px-3 small border-0 shadow-sm">{{ message }}</div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            <form method="post" action="{{ url_for('auth.register') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="full_name" class="form-label fw-semibold small">Full Name *</label>
+                        <input type="text" class="form-control" id="full_name" name="full_name" value="{{ form_data.full_name }}" placeholder="e.g. Ali Raza" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="student_roll_no" class="form-label fw-semibold small">Registration Number *</label>
+                        <input type="text" class="form-control text-uppercase font-monospace" id="student_roll_no" name="student_roll_no" value="{{ form_data.student_roll_no }}" placeholder="e.g. CS-2022-045" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="email" class="form-label fw-semibold small">University Email *</label>
+                        <input type="email" class="form-control" id="email" name="email" value="{{ form_data.email }}" placeholder="e.g. ali.raza@university.edu" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="academic_session" class="form-label fw-semibold small">Academic Session *</label>
+                        <input type="text" class="form-control" id="academic_session" name="academic_session" value="{{ form_data.academic_session }}" placeholder="e.g. 2022-2026" required>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label for="department_id" class="form-label fw-semibold small">Department *</label>
+                        <select class="form-select" id="department_id" name="department_id" required>
+                            <option value="">-- Select --</option>
+                            {% for d in departments %}
+                                <option value="{{ d.id }}" {% if form_data.department_id == (d.id|string) %}selected{% endif %}>{{ d.code }} — {{ d.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="semester_id" class="form-label fw-semibold small">Current Semester *</label>
+                        <select class="form-select" id="semester_id" name="semester_id" required>
+                            <option value="">-- Select --</option>
+                            {% for s in semesters %}
+                                <option value="{{ s.id }}" {% if form_data.semester_id == (s.id|string) %}selected{% endif %}>{{ s.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="section_id" class="form-label fw-semibold small">Section *</label>
+                        <select class="form-select" id="section_id" name="section_id" required>
+                            <option value="">-- Select --</option>
+                            {% for sec in sections %}
+                                <option value="{{ sec.id }}" {% if form_data.section_id == (sec.id|string) %}selected{% endif %}>Section {{ sec.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label for="password" class="form-label fw-semibold small">Password *</label>
+                        <input type="password" class="form-control" id="password" name="password" placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="confirm_password" class="form-label fw-semibold small">Confirm Password *</label>
+                        <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Re-enter password" required>
+                    </div>
+                </div>
+
+                <div class="form-text small mt-2 mb-3">
+                    Password must be at least 8 characters and include uppercase, lowercase, number, and symbol.
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
+                    <i class="bi bi-person-plus-fill me-1"></i>Register &amp; Select Subjects
+                </button>
+            </form>
+
+            <div class="mt-3 text-center small text-muted">
+                Already have an account? <a href="{{ url_for('auth.login') }}" class="fw-semibold text-decoration-none">Sign In</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

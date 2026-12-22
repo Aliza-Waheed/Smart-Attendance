@@ -12,6 +12,8 @@
                 <option value="">All Events</option>
                 <option value="rejected" {% if filters.event_type == 'rejected' %}selected{% endif %}>Rejected Attempts</option>
                 <option value="manual_approval" {% if filters.event_type == 'manual_approval' %}selected{% endif %}>Manual Approvals</option>
+                <option value="teacher_correction" {% if filters.event_type == 'teacher_correction' %}selected{% endif %}>Teacher Corrections</option>
+                <option value="admin_correction" {% if filters.event_type == 'admin_correction' %}selected{% endif %}>Admin Corrections</option>
             </select>
         </div>
         <div class="col-md-2">
@@ -98,15 +100,26 @@
                         </div>
                     </td>
                     <td>
-                        {% if log.event_type == 'manual_approval' %}
+                        {% if log.event_type in ('manual_approval', 'teacher_correction', 'admin_correction') %}
                             <span class="badge rounded-pill badge-soft-success">{{ log.category_label }}</span>
                         {% else %}
                             <span class="badge rounded-pill badge-soft-danger">{{ log.category_label }}</span>
                         {% endif %}
+                        {% if log.is_suspicious %}
+                            <span class="badge rounded-pill bg-danger ms-1">Suspicious</span>
+                        {% endif %}
                     </td>
-                    <td class="small text-muted" style="max-width: 280px;">{{ log.reason }}</td>
+                    <td class="small text-muted" style="max-width: 280px;">
+                        {{ log.reason }}
+                        {% if log.device_info %}
+                            <div style="font-size: 0.72rem;"><i class="bi bi-phone me-1"></i>{{ log.device_info }}</div>
+                        {% endif %}
+                    </td>
                     <td class="small font-monospace text-nowrap">
                         {% if log.distance_meters is not none %}{{ "%.1f"|format(log.distance_meters) }}m{% else %}—{% endif %}
+                        {% if log.gps_accuracy_meters is not none %}
+                            <div class="text-muted" style="font-size: 0.72rem;">±{{ log.gps_accuracy_meters|int }}m</div>
+                        {% endif %}
                     </td>
                     <td class="small">
                         {% if log.review_status == 'approved' %}

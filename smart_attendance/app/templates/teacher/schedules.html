@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}My Schedules &amp; Rosters{% endblock %}
+{% block page_title %}Assigned Subjects, Schedules &amp; Rosters{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">View your assigned subjects, class schedules, classrooms, and enrolled students</p>{% endblock %}
+
+{% block content %}
+{% for item in course_rosters %}
+{% set c = item.course %}
+<div class="card-clean mb-4">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <span class="badge badge-soft-info fw-bold me-1">{{ c.course_code }}</span>
+            <span class="h6 fw-bold mb-0">{{ c.course_name }}</span>
+            <div class="small text-muted mt-1">
+                {{ c.academic_label }}
+                {% if c.classroom %}
+                    &bull; <i class="bi bi-geo-alt me-1"></i>{{ c.classroom.name }}
+                    {% if c.classroom.has_gps %}({{ c.classroom.radius_meters|int }}m radius){% endif %}
+                {% endif %}
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('teacher.create_session', course_id=c.id) }}" class="btn btn-primary btn-sm">
+                <i class="bi bi-qr-code me-1"></i>Start Session
+            </a>
+            <a href="{{ url_for('teacher.reports', course_id=c.id) }}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-bar-chart me-1"></i>Reports
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-0">
+        <!-- Schedules Column -->
+        <div class="col-lg-5 border-end p-3">
+            <h3 class="small text-uppercase fw-bold text-muted mb-2"><i class="bi bi-calendar-week me-1"></i>Weekly Class Schedule (PKT)</h3>
+            {% if item.schedules %}
+                <ul class="list-group list-group-flush small">
+                    {% for sch in item.schedules %}
+                    <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                        <div>
+                            <span class="fw-semibold">{{ sch.day_label }}</span>
+                            <span class="font-monospace text-muted ms-1">{{ sch.start_time }} – {{ sch.end_time }}</span>
+                        </div>
+                        <span class="badge badge-soft-info font-monospace">Att: {{ sch.attendance_open_time }}–{{ sch.attendance_close_time }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <div class="small text-muted">No schedule assigned yet.</div>
+            {% endif %}
+        </div>
+
+        <!-- Enrolled Students Roster -->
+        <div class="col-lg-7 p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h3 class="small text-uppercase fw-bold text-muted mb-0"><i class="bi bi-people me-1"></i>Enrolled Students</h3>
+                <span class="badge badge-soft-secondary">{{ item.students|length }} enrolled</span>
+            </div>
+            {% if item.students %}
+                <div class="table-responsive" style="max-height: 220px; overflow-y: auto;">
+                    <table class="table table-sm align-middle mb-0 small">
+                        <thead>
+                            <tr>
+                                <th>Roll No</th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Face</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for st in item.students %}
+                            <tr>
+                                <td class="font-monospace fw-semibold">{{ st.student_roll_no or '—' }}</td>
+                                <td class="fw-medium">{{ st.full_name }}</td>
+                                <td class="text-muted">{{ st.email }}</td>
+                                <td>
+                                    {% if st.has_face_enrolled %}
+                                        <span class="badge badge-soft-success">Enrolled</span>
+                                    {% else %}
+                                        <span class="badge badge-soft-warning">Pending</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="small text-muted">No students enrolled in this subject yet.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="card-clean p-4 text-center text-muted">
+    No subjects are currently assigned to your account.
+</div>
+{% endfor %}
+{% endblock %}

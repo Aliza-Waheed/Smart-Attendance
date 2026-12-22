@@ -6,6 +6,16 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from app.extensions import db, login_manager
 from app.time_utils import utc_now
 
+DAY_NAMES = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+]
+
 
 class BaseModel(db.Model):  # type: ignore[name-defined, misc]
     """Abstract base model providing typed keyword-argument initialization."""
@@ -14,6 +24,64 @@ class BaseModel(db.Model):  # type: ignore[name-defined, misc]
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+
+
+class Department(BaseModel):
+    __tablename__ = "departments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    name = db.Column(db.String(120), unique=True, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    def __repr__(self) -> str:
+        return f"<Department {self.code}: {self.name}>"
+
+
+class Semester(BaseModel):
+    __tablename__ = "semesters"
+
+    id = db.Column(db.Integer, primary_key=True)
+    number = db.Column(db.Integer, unique=True, nullable=False, index=True)
+    name = db.Column(db.String(40), unique=True, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    def __repr__(self) -> str:
+        return f"<Semester {self.number}: {self.name}>"
+
+
+class Section(BaseModel):
+    __tablename__ = "sections"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    def __repr__(self) -> str:
+        return f"<Section {self.name}>"
+
+
+class Classroom(BaseModel):
+    """Physical classroom or approved attendance zone with classroom-level GPS & optional BLE beacon."""
+
+    __tablename__ = "classrooms"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    building = db.Column(db.String(120), nullable=True)
+    latitude = db.Column(db.Float, nullable=True, default=None)
+    longitude = db.Column(db.Float, nullable=True, default=None)
+    radius_meters = db.Column(db.Float, nullable=False, default=20.0)
+    max_accuracy_meters = db.Column(db.Float, nullable=False, default=50.0)
+    ble_beacon_uuid = db.Column(db.String(64), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    @property
+    def has_gps(self) -> bool:
+        return self.latitude is not None and self.longitude is not None
+
+    def __repr__(self) -> str:
+        return f"<Classroom {self.name}>"
 
 
 class User(BaseModel, UserMixin):
@@ -26,10 +94,25 @@ class User(BaseModel, UserMixin):
     role = db.Column(db.String(20), nullable=False, index=True)  # admin, teacher, student
     student_roll_no = db.Column(db.String(50), unique=True, nullable=True, index=True)
     department = db.Column(db.String(120), nullable=True, default="Computer Science")
+    department_id = db.Column(
+        db.Integer, db.ForeignKey("departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    semester_id = db.Column(
+        db.Integer, db.ForeignKey("semesters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    section_id = db.Column(
+        db.Integer, db.ForeignKey("sections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    academic_session = db.Column(db.String(32), nullable=True, default="2022-2026")
+    profile_completed = db.Column(db.Boolean, nullable=False, default=True)
     status = db.Column(db.String(20), nullable=False, default="active")  # active, inactive
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
     # Relationships
+    department_obj = db.relationship("Department", foreign_keys=[department_id])
+    semester_obj = db.relationship("Semester", foreign_keys=[semester_id])
+    section_obj = db.relationship("Section", foreign_keys=[section_id])
+
     taught_courses = db.relationship(
         "Course", back_populates="teacher", lazy="dynamic", foreign_keys="Course.teacher_id"
     )
@@ -52,6 +135,7 @@ class User(BaseModel, UserMixin):
         "AttendanceRecord",
         back_populates="student",
         lazy="dynamic",
+        foreign_keys="AttendanceRecord.student_id",
         cascade="all, delete-orphan",
     )
 
@@ -69,6 +153,25 @@ class User(BaseModel, UserMixin):
     def has_face_enrolled(self) -> bool:
         return self.face_profile is not None and bool(self.face_profile.face_encoding)
 
+    @property
+    def department_display(self) -> str:
+        if self.department_obj is not None:
+            return f"{self.department_obj.name} ({self.department_obj.code})"
+        return self.department or "Unassigned"
+
+    @property
+    def is_academic_profile_complete(self) -> bool:
+        if self.role != "student":
+            return True
+        return bool(
+            self.profile_completed
+            and self.student_roll_no
+            and self.department_id
+            and self.semester_id
+            and self.section_id
+            and self.academic_session
+        )
+
     def __repr__(self) -> str:
         return f"<User {self.email} ({self.role})>"
 
@@ -82,15 +185,39 @@ def load_user(user_id: str):
 
 
 class Course(BaseModel):
+    """Academic Subject bound to Department, Semester, Section, Teacher, and Classroom."""
+
     __tablename__ = "courses"
 
     id = db.Column(db.Integer, primary_key=True)
     course_name = db.Column(db.String(150), nullable=False)
     course_code = db.Column(db.String(30), unique=True, nullable=False, index=True)
     teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    department_id = db.Column(
+        db.Integer, db.ForeignKey("departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    semester_id = db.Column(
+        db.Integer, db.ForeignKey("semesters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    section_id = db.Column(
+        db.Integer, db.ForeignKey("sections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    classroom_id = db.Column(
+        db.Integer, db.ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
     teacher = db.relationship("User", back_populates="taught_courses", foreign_keys=[teacher_id])
+    department_obj = db.relationship("Department", foreign_keys=[department_id])
+    semester_obj = db.relationship("Semester", foreign_keys=[semester_id])
+    section_obj = db.relationship("Section", foreign_keys=[section_id])
+    classroom = db.relationship("Classroom", foreign_keys=[classroom_id])
+    schedules = db.relationship(
+        "ClassSchedule",
+        back_populates="course",
+        lazy="dynamic",
+        cascade="all, delete-orphan",
+    )
     enrollments = db.relationship(
         "Enrollment", back_populates="course", lazy="dynamic", cascade="all, delete-orphan"
     )
@@ -105,8 +232,53 @@ class Course(BaseModel):
     def student_count(self) -> int:
         return self.enrollments.count()
 
+    @property
+    def academic_label(self) -> str:
+        parts = []
+        if self.department_obj:
+            parts.append(self.department_obj.code)
+        if self.semester_obj:
+            parts.append(f"Sem {self.semester_obj.number}")
+        if self.section_obj:
+            parts.append(f"Sec {self.section_obj.name}")
+        return " · ".join(parts) if parts else "General"
+
     def __repr__(self) -> str:
         return f"<Course {self.course_code}: {self.course_name}>"
+
+
+class ClassSchedule(BaseModel):
+    """Weekly class timetable & server-enforced PKT attendance window per subject."""
+
+    __tablename__ = "class_schedules"
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_id = db.Column(db.Integer, db.ForeignKey("courses.id"), nullable=False, index=True)
+    classroom_id = db.Column(
+        db.Integer, db.ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    day_of_week = db.Column(db.Integer, nullable=False)  # 0=Mon .. 6=Sun
+    start_time = db.Column(db.String(5), nullable=False)  # "08:30" PKT
+    end_time = db.Column(db.String(5), nullable=False)  # "10:00" PKT
+    attendance_open_time = db.Column(db.String(5), nullable=False)  # "09:00" PKT
+    attendance_close_time = db.Column(db.String(5), nullable=False)  # "09:10" PKT
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    course = db.relationship("Course", back_populates="schedules")
+    classroom = db.relationship("Classroom", foreign_keys=[classroom_id])
+
+    @property
+    def day_name(self) -> str:
+        if 0 <= self.day_of_week < len(DAY_NAMES):
+            return DAY_NAMES[self.day_of_week]
+        return "Unknown"
+
+    @property
+    def day_label(self) -> str:
+        return self.day_name
+
+    def __repr__(self) -> str:
+        return f"<ClassSchedule course={self.course_id} {self.day_name} {self.start_time}-{self.end_time}>"
 
 
 class Enrollment(BaseModel):
@@ -155,17 +327,29 @@ class AttendanceSession(BaseModel):
     id = db.Column(db.Integer, primary_key=True)
     course_id = db.Column(db.Integer, db.ForeignKey("courses.id"), nullable=False, index=True)
     teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    classroom_id = db.Column(
+        db.Integer, db.ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     title = db.Column(db.String(160), nullable=False, default="Class Attendance Session")
     session_code = db.Column(db.String(32), unique=True, nullable=False, index=True)
     starts_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    attendance_opens_at = db.Column(db.DateTime, nullable=True)  # Optional delayed open time (UTC)
     expires_at = db.Column(db.DateTime, nullable=False)
     status = db.Column(db.String(20), nullable=False, default="active")  # active, closed
     is_allowed = db.Column(db.Boolean, nullable=False, default=True)  # teacher approval gate
+    qr_rotation_seconds = db.Column(db.Integer, nullable=False, default=25)
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
     course = db.relationship("Course", back_populates="sessions")
     teacher = db.relationship(
         "User", back_populates="created_sessions", foreign_keys=[teacher_id]
+    )
+    classroom = db.relationship("Classroom", foreign_keys=[classroom_id])
+    qr_tokens = db.relationship(
+        "DynamicQRToken",
+        back_populates="session",
+        lazy="dynamic",
+        cascade="all, delete-orphan",
     )
     records = db.relationship(
         "AttendanceRecord",
@@ -175,12 +359,23 @@ class AttendanceSession(BaseModel):
     )
 
     @property
+    def is_before_window(self) -> bool:
+        if self.attendance_opens_at is None:
+            return False
+        return utc_now() < self.attendance_opens_at
+
+    @property
     def is_expired(self) -> bool:
         return utc_now() > self.expires_at
 
     @property
     def is_open(self) -> bool:
-        return self.status == "active" and bool(self.is_allowed) and not self.is_expired
+        return (
+            self.status == "active"
+            and bool(self.is_allowed)
+            and not self.is_before_window
+            and not self.is_expired
+        )
 
     @property
     def effective_status(self) -> str:
@@ -188,19 +383,50 @@ class AttendanceSession(BaseModel):
             return "closed"
         if self.is_expired:
             return "expired"
+        if self.is_before_window:
+            return "scheduled"
         if not self.is_allowed:
             return "paused"
         return "active"
 
     @property
     def remaining_seconds(self) -> int:
-        if not self.is_open:
+        if self.status == "closed" or self.is_expired:
             return 0
         delta = self.expires_at - utc_now()
         return max(0, int(delta.total_seconds()))
 
+    @property
+    def effective_classroom(self):
+        return self.classroom or (self.course.classroom if self.course else None)
+
     def __repr__(self) -> str:
         return f"<AttendanceSession {self.session_code} ({self.effective_status})>"
+
+
+class DynamicQRToken(BaseModel):
+    """Short-lived rotating QR token (20-30s) bound to a specific subject, teacher, classroom & session."""
+
+    __tablename__ = "dynamic_qr_tokens"
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(
+        db.Integer, db.ForeignKey("attendance_sessions.id"), nullable=False, index=True
+    )
+    token = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    issued_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    used_count = db.Column(db.Integer, nullable=False, default=0)
+    is_revoked = db.Column(db.Boolean, nullable=False, default=False)
+
+    session = db.relationship("AttendanceSession", back_populates="qr_tokens")
+
+    @property
+    def is_currently_valid(self) -> bool:
+        return not self.is_revoked and utc_now() <= self.expires_at
+
+    def __repr__(self) -> str:
+        return f"<DynamicQRToken session={self.session_id} token={self.token[:12]}...>"
 
 
 class AttendanceRecord(BaseModel):
@@ -215,15 +441,24 @@ class AttendanceRecord(BaseModel):
     )
     student_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     marked_at = db.Column(db.DateTime, nullable=False, default=utc_now)
-    status = db.Column(db.String(20), nullable=False, default="present")
+    status = db.Column(db.String(20), nullable=False, default="present")  # present, absent, late
     verification_result = db.Column(db.String(255), nullable=False, default="Verified")
     face_confidence = db.Column(db.Float, nullable=True)
     distance_meters = db.Column(db.Float, nullable=True)
+    gps_accuracy_meters = db.Column(db.Float, nullable=True)
     latitude = db.Column(db.Float, nullable=True)
     longitude = db.Column(db.Float, nullable=True)
+    device_info = db.Column(db.String(255), nullable=True)
+    qr_token_used = db.Column(db.String(64), nullable=True)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    updated_reason = db.Column(db.String(300), nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
 
     session = db.relationship("AttendanceSession", back_populates="records")
-    student = db.relationship("User", back_populates="attendance_records")
+    student = db.relationship(
+        "User", back_populates="attendance_records", foreign_keys=[student_id]
+    )
+    updated_by = db.relationship("User", foreign_keys=[updated_by_id])
 
     def __repr__(self) -> str:
         return f"<AttendanceRecord session={self.session_id} student={self.student_id}>"
@@ -282,7 +517,8 @@ class CampusSettings(BaseModel):
 
 class AttendanceAuditLog(BaseModel):
     """
-    Stores failed attendance verification attempts and teacher manual-approval audit entries.
+    Stores failed attendance verification attempts, suspicious proxy flags,
+    teacher manual approvals, and admin/teacher attendance corrections.
     Privacy rule: NEVER stores raw webcam images or base64 capture payloads.
     """
 
@@ -302,13 +538,16 @@ class AttendanceAuditLog(BaseModel):
     submitted_code = db.Column(db.String(64), nullable=True)
     event_type = db.Column(
         db.String(30), nullable=False, default="rejected", index=True
-    )  # rejected | manual_approval
-    rejection_category = db.Column(
-        db.String(40), nullable=False, index=True
-    )  # invalid_code, expired_code, closed_session, not_enrolled, duplicate, no_face, multiple_faces, face_mismatch, face_not_enrolled, outside_campus, location_missing, geofence_unconfigured, manual_approval
+    )  # rejected | manual_approval | admin_correction | teacher_correction
+    rejection_category = db.Column(db.String(40), nullable=False, index=True)
     reason = db.Column(db.String(300), nullable=False)
     distance_meters = db.Column(db.Float, nullable=True)
+    gps_accuracy_meters = db.Column(db.Float, nullable=True)
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
     face_confidence = db.Column(db.Float, nullable=True)
+    device_info = db.Column(db.String(255), nullable=True)
+    is_suspicious = db.Column(db.Boolean, nullable=False, default=False, index=True)
     review_status = db.Column(
         db.String(20), nullable=False, default="pending", index=True
     )  # pending | approved | n/a
@@ -326,8 +565,11 @@ class AttendanceAuditLog(BaseModel):
     def category_label(self) -> str:
         labels = {
             "invalid_code": "Invalid Code",
-            "expired_code": "Expired QR/Code",
+            "expired_code": "Expired Session",
+            "qr_expired_token": "Expired Dynamic QR",
+            "qr_revoked": "Revoked QR Token",
             "closed_session": "Closed Session",
+            "outside_time_window": "Outside Time Window",
             "teacher_not_allowed": "Teacher Not Allowed",
             "subject_mismatch": "Subject Mismatch",
             "not_enrolled": "Not Enrolled",
@@ -337,10 +579,15 @@ class AttendanceAuditLog(BaseModel):
             "face_mismatch": "Face Mismatch",
             "face_not_enrolled": "Face Not Enrolled",
             "face_quality": "Poor Face Image",
-            "outside_campus": "Outside Campus",
+            "outside_campus": "Outside Campus / Classroom",
+            "poor_gps_accuracy": "Unreliable GPS Accuracy",
             "location_missing": "Location Missing",
             "geofence_unconfigured": "Geofence Unconfigured",
+            "impossible_travel": "Impossible Travel (Suspicious)",
+            "rate_limited": "Rate Limited",
             "manual_approval": "Manual Approval",
+            "admin_correction": "Admin Correction",
+            "teacher_correction": "Teacher Correction",
         }
         category = self.rejection_category or ""
         return labels.get(category, category.replace("_", " ").title())
