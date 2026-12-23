@@ -37,6 +37,9 @@
                 <a class="sidebar-link {% if request.endpoint == 'admin.students' %}active{% endif %}" href="{{ url_for('admin.students') }}">
                     <i class="bi bi-people-fill"></i><span>Manage Students</span>
                 </a>
+                <a class="sidebar-link {% if request.endpoint == 'admin.student_registry' %}active{% endif %}" href="{{ url_for('admin.student_registry') }}">
+                    <i class="bi bi-file-earmark-excel-fill"></i><span>Student Excel Sheet</span>
+                </a>
                 <a class="sidebar-link {% if request.endpoint == 'admin.teachers' %}active{% endif %}" href="{{ url_for('admin.teachers') }}">
                     <i class="bi bi-person-badge-fill"></i><span>Manage Teachers</span>
                 </a>

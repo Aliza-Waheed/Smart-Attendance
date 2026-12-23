@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -67,6 +68,29 @@ class Config:
     LOGIN_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "300"))
     LOGIN_RATE_LIMIT_IP_MAX = int(os.environ.get("LOGIN_RATE_LIMIT_IP_MAX", "20"))
 
+    # Session & Cookie stability (prevents unexpected login redirects on Vercel / proxies)
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
+    SESSION_REFRESH_EACH_REQUEST = True
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = IS_VERCEL
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = "Lax"
+    REMEMBER_COOKIE_SECURE = IS_VERCEL
+    IS_VERCEL = IS_VERCEL
+
+    # Email OTP verification settings (optional real SMTP; falls back gracefully when unconfigured)
+    SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+    SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+    SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip()
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "").strip()
+    SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "true").lower() == "true"
+    SMTP_FROM_EMAIL = os.environ.get("SMTP_FROM_EMAIL", "").strip()
+    EMAIL_OTP_EXPIRY_MINUTES = int(os.environ.get("EMAIL_OTP_EXPIRY_MINUTES", "10"))
+    EMAIL_SHOW_DEV_CODE_WHEN_UNCONFIGURED = (
+        os.environ.get("EMAIL_SHOW_DEV_CODE_WHEN_UNCONFIGURED", "true").lower() == "true"
+    )
+
     # Per-student attendance submission rate limiting
     ATTENDANCE_RATE_LIMIT_ENABLED = True
     ATTENDANCE_RATE_LIMIT_MAX = int(os.environ.get("ATTENDANCE_RATE_LIMIT_MAX", "25"))
@@ -80,4 +104,6 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     WTF_CSRF_ENABLED = False
     CSRF_ENABLED = False
+    SESSION_COOKIE_SECURE = False
+    REMEMBER_COOKIE_SECURE = False
     ATTENDANCE_RATE_LIMIT_ENABLED = False

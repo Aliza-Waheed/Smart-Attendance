@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Student Excel Registry{% endblock %}
+{% block page_title %}Registered Students Excel Sheet &amp; Registry{% endblock %}
+{% block page_subtitle %}<p class="text-muted small mb-0">Upload the official university student Excel sheet (.xlsx) to prevent duplicate/multiple registrations and export registered students</p>{% endblock %}
+
+{% block content %}
+<!-- KPI Summary -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Students in Excel Sheet</div>
+                <div class="stat-value">{{ stats.total }}</div>
+                <div class="small text-muted">Official roster entries</div>
+            </div>
+            <span class="stat-icon indigo"><i class="bi bi-file-earmark-excel-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Already Registered</div>
+                <div class="stat-value text-success">{{ stats.registered }}</div>
+                <div class="small text-muted">Blocked from re-registering</div>
+            </div>
+            <span class="stat-icon emerald"><i class="bi bi-person-check-fill"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Pending Registration</div>
+                <div class="stat-value text-warning">{{ stats.pending }}</div>
+                <div class="small text-muted">Eligible to register once</div>
+            </div>
+            <span class="stat-icon amber"><i class="bi bi-hourglass-split"></i></span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Strict Registry Check</div>
+                <div class="stat-value fs-6 mt-1">
+                    {% if campus.require_student_registry %}
+                        <span class="badge rounded-pill badge-soft-success px-3 py-2">ENFORCED</span>
+                    {% else %}
+                        <span class="badge rounded-pill badge-soft-secondary px-3 py-2">OPTIONAL</span>
+                    {% endif %}
+                </div>
+                <form method="post" action="{{ url_for('admin.toggle_student_registry_enforcement') }}" class="mt-2">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.75rem;">
+                        {% if campus.require_student_registry %}Disable Strict Mode{% else %}Enable Strict Mode{% endif %}
+                    </button>
+                </form>
+            </div>
+            <span class="stat-icon sky"><i class="bi bi-shield-lock-fill"></i></span>
+        </div>
+    </div>
+</div>
+
+<!-- Upload Excel Sheet & Export Controls -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-7">
+        <div class="card-clean p-4 h-100">
+            <h2 class="h6 fw-bold mb-2"><i class="bi bi-upload text-primary me-2"></i>Upload Official University Student Excel Sheet (.xlsx)</h2>
+            <p class="small text-muted mb-3">
+                Upload an <code>.xlsx</code> file containing columns <strong>Roll No</strong>, <strong>Full Name</strong>, and optionally <strong>Email</strong>, <strong>Department</strong>, <strong>Semester</strong>, <strong>Section</strong>, <strong>Academic Session</strong>.
+                Duplicate roll numbers/emails are automatically skipped and each student can register only once.
+            </p>
+            <form method="post" action="{{ url_for('admin.upload_student_registry_excel') }}" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="input-group mb-3">
+                    <input type="file" name="excel_file" accept=".xlsx" class="form-control" required>
+                    <button type="submit" class="btn btn-primary fw-semibold">
+                        <i class="bi bi-file-earmark-arrow-up me-1"></i>Upload Excel
+                    </button>
+                </div>
+                <div class="form-check small">
+                    <input class="form-check-input" type="checkbox" value="1" id="enableEnforcement" name="enable_enforcement" checked>
+                    <label class="form-check-label text-muted" for="enableEnforcement">
+                        Require students to exist in this uploaded Excel sheet before registering
+                    </label>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card-clean p-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <h2 class="h6 fw-bold mb-2"><i class="bi bi-file-earmark-spreadsheet text-success me-2"></i>Excel Downloads &amp; Sync</h2>
+                <p class="small text-muted mb-3">
+                    Export the full Excel sheet of all <strong>{{ stats.user_students }}</strong> registered student accounts, download the upload template, or sync existing student accounts into the registry.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ url_for('admin.export_registered_students_excel') }}" class="btn btn-success btn-sm fw-semibold">
+                    <i class="bi bi-file-earmark-excel me-1"></i>Export Registered Students (.xlsx)
+                </a>
+                <a href="{{ url_for('admin.download_student_registry_template') }}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-download me-1"></i>Download Sample Template
+                </a>
+                <form method="post" action="{{ url_for('admin.sync_existing_students_to_registry') }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-arrow-repeat me-1"></i>Sync Existing Students
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter & Registry Table -->
+<div class="card-clean">
+    <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-table text-primary me-2"></i>Student Excel Registry Entries</h2>
+        <form method="get" class="d-flex flex-wrap gap-2">
+            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" style="width: 220px;" placeholder="Search roll no, name, email...">
+            <select name="registered" class="form-select form-select-sm" style="width: 170px;">
+                <option value="">All Statuses</option>
+                <option value="yes" {% if reg_filter == 'yes' %}selected{% endif %}>Registered</option>
+                <option value="no" {% if reg_filter == 'no' %}selected{% endif %}>Not Registered Yet</option>
+            </select>
+            <button type="submit" class="btn btn-outline-primary btn-sm">Filter</button>
+            {% if q or reg_filter %}
+                <a href="{{ url_for('admin.student_registry') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-modern">
+            <thead>
+                <tr>
+                    <th>Roll No</th>
+                    <th>Student Name &amp; Email</th>
+                    <th>Academic Group</th>
+                    <th>Registration Status</th>
+                    <th>Registered At (PKT)</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entry in entries %}
+                <tr>
+                    <td class="font-monospace fw-bold">{{ entry.roll_no }}</td>
+                    <td>
+                        <div class="fw-semibold">{{ entry.full_name }}</div>
+                        <div class="small text-muted">{{ entry.email or 'Any verified email' }}</div>
+                    </td>
+                    <td class="small text-muted">
+                        {{ entry.department_code or '—' }}
+                        {% if entry.semester_number %} &bull; Sem {{ entry.semester_number }}{% endif %}
+                        {% if entry.section_name %} &bull; Sec {{ entry.section_name }}{% endif %}
+                        {% if entry.academic_session %} ({{ entry.academic_session }}){% endif %}
+                    </td>
+                    <td>
+                        {% if entry.is_registered %}
+                            <span class="badge rounded-pill badge-soft-success"><i class="bi bi-check-circle-fill me-1"></i>Registered (Locked)</span>
+                        {% else %}
+                            <span class="badge rounded-pill badge-soft-warning"><i class="bi bi-clock me-1"></i>Not Yet Registered</span>
+                        {% endif %}
+                    </td>
+                    <td class="small text-muted text-nowrap">
+                        {% if entry.registered_at %}{{ entry.registered_at|pkt_short }}{% else %}—{% endif %}
+                    </td>
+                    <td class="text-end">
+                        <form method="post" action="{{ url_for('admin.delete_student_registry_entry', entry_id=entry.id) }}" class="d-inline" data-confirm="Remove {{ entry.roll_no }} from the Excel registry?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">
+                        No entries in the student Excel registry yet. Upload an <code>.xlsx</code> sheet above or click <strong>Sync Existing Students</strong>.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -3,9 +3,10 @@ from pathlib import Path
 
 import click
 from config import Config
-from flask import Flask, render_template
+from flask import Flask, render_template, request
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.decorators import get_csrf_token, validate_csrf
 from app.extensions import db, login_manager
@@ -32,6 +33,9 @@ def create_app(config_class=Config) -> Flask:
     )
     app.config.from_object(config_class)
 
+    # Trust reverse proxy headers (HTTPS scheme, client IP, host) on Vercel / cloud proxies
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)  # type: ignore[assignment]
+
     # Ensure instance and restricted face_data directories exist
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["FACE_DATA_DIR"]).mkdir(parents=True, exist_ok=True)
@@ -56,12 +60,15 @@ def create_app(config_class=Config) -> Flask:
     # CSRF validation on state-changing requests
     app.before_request(validate_csrf)
 
-    # Standard HTTP security headers
+    # Standard HTTP security & cache-control headers (never cache dynamic auth pages on CDN)
     @app.after_request
     def apply_security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if not request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            response.headers["Pragma"] = "no-cache"
         return response
 
     # Template helpers & PKT (Asia/Karachi) Jinja2 filters
@@ -145,6 +152,7 @@ def create_app(config_class=Config) -> Flask:
                 ("section_id", "INTEGER"),
                 ("academic_session", "VARCHAR(32) DEFAULT '2022-2026'"),
                 ("profile_completed", "BOOLEAN NOT NULL DEFAULT 1"),
+                ("email_verified", "BOOLEAN NOT NULL DEFAULT 1"),
             ],
         )
         if changed_users:
@@ -185,6 +193,12 @@ def create_app(config_class=Config) -> Flask:
                 ("updated_by_id", "INTEGER"),
                 ("updated_reason", "VARCHAR(300)"),
                 ("updated_at", "DATETIME"),
+            ],
+        )
+        add_missing(
+            "campus_settings",
+            [
+                ("require_student_registry", "BOOLEAN NOT NULL DEFAULT 0"),
             ],
         )
         add_missing(

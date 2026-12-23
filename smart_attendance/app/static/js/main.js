@@ -61,6 +61,34 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
     });
+
+    // Global password visibility toggle (works across login, register, change password, and modals)
+    document.addEventListener("click", (event) => {
+        const btn = event.target.closest("[data-toggle-password]");
+        if (!btn) return;
+        const targetSelector = btn.getAttribute("data-toggle-password");
+        let input = null;
+        if (targetSelector) {
+            input = document.querySelector(targetSelector);
+        }
+        if (!input) {
+            const group = btn.closest(".input-group");
+            if (group) {
+                input = group.querySelector("input[type='password'], input[type='text']");
+            }
+        }
+        if (!input) return;
+
+        const isHidden = input.type === "password";
+        input.type = isHidden ? "text" : "password";
+        btn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+        btn.setAttribute("title", isHidden ? "Hide password" : "Show password");
+        const icon = btn.querySelector("i");
+        if (icon) {
+            icon.classList.toggle("bi-eye", !isHidden);
+            icon.classList.toggle("bi-eye-slash", isHidden);
+        }
+    });
 });
 
 function getCsrfToken() {

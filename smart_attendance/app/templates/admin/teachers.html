@@ -104,7 +104,12 @@
                                 </div>
                                 <div class="mb-0">
                                     <label class="form-label small fw-semibold">New Password <span class="text-muted fw-normal">(optional)</span></label>
-                                    <input type="password" name="password" class="form-control" minlength="6" placeholder="Leave blank to keep current">
+                                    <div class="input-group">
+                                        <input type="password" name="password" class="form-control" minlength="6" placeholder="Leave blank to keep current">
+                                        <button type="button" class="btn btn-outline-secondary" data-toggle-password aria-label="Show password" title="Show password">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                             <div class="modal-footer">
@@ -142,7 +147,12 @@
                 </div>
                 <div class="mb-0">
                     <label class="form-label small fw-semibold">Initial Password</label>
-                    <input type="password" name="password" class="form-control" minlength="6" placeholder="Minimum 6 characters" required>
+                    <div class="input-group">
+                        <input type="password" name="password" class="form-control" minlength="6" placeholder="Minimum 6 characters" required>
+                        <button type="button" class="btn btn-outline-secondary" data-toggle-password aria-label="Show password" title="Show password">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">

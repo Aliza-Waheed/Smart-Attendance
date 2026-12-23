@@ -1,5 +1,7 @@
 import csv
-from io import StringIO
+import re
+import zipfile
+from io import BytesIO, StringIO
 from pathlib import Path
 
 from flask import (
@@ -11,6 +13,7 @@ from flask import (
     request,
     url_for,
 )
+from openpyxl import load_workbook
 from sqlalchemy import or_
 
 from app.admin import admin_bp
@@ -30,6 +33,7 @@ from app.models import (
     FaceProfile,
     Section,
     Semester,
+    StudentRegistry,
     User,
     utc_now,
 )
@@ -1324,3 +1328,321 @@ def delete_classroom(room_id: int):
     db.session.commit()
     flash(f"Classroom '{room.name}' deleted.", "info")
     return redirect(url_for("admin.classrooms"))
+
+
+# ---------------------------
+# Registered Students Excel Sheet & Official Student Registry (Anti-Duplicate)
+# ---------------------------
+def _normalize_registry_roll(raw: object) -> str:
+    return re.sub(r"\s+", "", str(raw or "").strip()).upper()
+
+
+@admin_bp.route("/students/export/excel")
+@role_required("admin")
+def export_registered_students_excel():
+    """Export an Excel (.xlsx) sheet of all registered student accounts."""
+    students = (
+        User.query.filter_by(role="student")
+        .order_by(User.student_roll_no.asc(), User.full_name.asc())
+        .all()
+    )
+    headers = [
+        "Roll No",
+        "Full Name",
+        "Email",
+        "Department",
+        "Semester",
+        "Section",
+        "Academic Session",
+        "Email Verified",
+        "Face Enrolled",
+        "Status",
+        "Registered At (PKT)",
+    ]
+    rows = [
+        [
+            s.student_roll_no or "",
+            s.full_name,
+            s.email,
+            s.department_display,
+            s.semester_obj.name if s.semester_obj else "",
+            s.section_obj.name if s.section_obj else "",
+            s.academic_session or "",
+            "Yes" if s.email_verified else "Pending",
+            "Enrolled" if s.has_face_enrolled else "Pending",
+            s.status.title(),
+            format_pkt(s.created_at, "%Y-%m-%d %H:%M PKT"),
+        ]
+        for s in students
+    ]
+    xlsx = build_excel_bytes("Registered Students", headers, rows)
+    filename = f"registered_students_{pkt_now().strftime('%Y%m%d_%H%M%S')}_PKT.xlsx"
+    return Response(
+        xlsx,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@admin_bp.route("/students/registry")
+@role_required("admin")
+def student_registry():
+    q = (request.args.get("q") or "").strip()
+    reg_filter = (request.args.get("registered") or "").strip()
+    campus = CampusSettings.get_current(current_app.config)
+
+    query = StudentRegistry.query
+    if q:
+        like_q = f"%{q}%"
+        query = query.filter(
+            or_(
+                StudentRegistry.roll_no.ilike(like_q),
+                StudentRegistry.full_name.ilike(like_q),
+                StudentRegistry.email.ilike(like_q),
+            )
+        )
+    if reg_filter == "yes":
+        query = query.filter(StudentRegistry.is_registered.is_(True))
+    elif reg_filter == "no":
+        query = query.filter(StudentRegistry.is_registered.is_(False))
+
+    entries = query.order_by(StudentRegistry.roll_no.asc()).all()
+    total_count = StudentRegistry.query.count()
+    registered_count = StudentRegistry.query.filter_by(is_registered=True).count()
+    pending_count = max(0, total_count - registered_count)
+    total_user_students = User.query.filter_by(role="student").count()
+
+    return render_template(
+        "admin/student_registry.html",
+        entries=entries,
+        q=q,
+        reg_filter=reg_filter,
+        campus=campus,
+        stats={
+            "total": total_count,
+            "registered": registered_count,
+            "pending": pending_count,
+            "user_students": total_user_students,
+        },
+    )
+
+
+@admin_bp.route("/students/registry/template")
+@role_required("admin")
+def download_student_registry_template():
+    """Download a sample .xlsx Excel template for uploading official university students."""
+    headers = [
+        "Roll No",
+        "Full Name",
+        "Email",
+        "Department",
+        "Semester",
+        "Section",
+        "Academic Session",
+    ]
+    sample_rows = [
+        ["CS-2022-101", "Ayesha Siddiqui", "ayesha.siddiqui@university.edu", "CS", 7, "A", "2022-2026"],
+        ["CS-2022-102", "Hamza Tariq", "hamza.tariq@university.edu", "CS", 7, "A", "2022-2026"],
+    ]
+    xlsx = build_excel_bytes("Student Registry Template", headers, sample_rows)
+    return Response(
+        xlsx,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=student_registry_template.xlsx"},
+    )
+
+
+@admin_bp.route("/students/registry/sync-existing", methods=["POST"])
+@role_required("admin")
+def sync_existing_students_to_registry():
+    """Populate/sync all currently registered student accounts into the Excel Student Registry."""
+    students = User.query.filter_by(role="student").all()
+    added = 0
+    linked = 0
+    for st in students:
+        roll = _normalize_registry_roll(st.student_roll_no)
+        if not roll:
+            continue
+        entry = StudentRegistry.query.filter(StudentRegistry.roll_no.ilike(roll)).first()
+        if entry is None:
+            db.session.add(
+                StudentRegistry(
+                    roll_no=roll,
+                    full_name=st.full_name,
+                    email=st.email.lower(),
+                    department_code=st.department_obj.code if st.department_obj else None,
+                    semester_number=st.semester_obj.number if st.semester_obj else None,
+                    section_name=st.section_obj.name if st.section_obj else None,
+                    academic_session=st.academic_session,
+                    is_registered=True,
+                    registered_user_id=st.id,
+                    registered_at=st.created_at,
+                )
+            )
+            added += 1
+        elif not entry.is_registered:
+            entry.is_registered = True
+            entry.registered_user_id = st.id
+            entry.registered_at = st.created_at
+            linked += 1
+    db.session.commit()
+    flash(
+        f"Synced existing student accounts to Registry: {added} added, {linked} marked registered.",
+        "success",
+    )
+    return redirect(url_for("admin.student_registry"))
+
+
+@admin_bp.route("/students/registry/upload", methods=["POST"])
+@role_required("admin")
+def upload_student_registry_excel():
+    """Import an Admin Excel (.xlsx) sheet of university students to prevent duplicate registrations."""
+    file = request.files.get("excel_file")
+    if not file or not file.filename:
+        flash("Please choose an Excel (.xlsx) file to upload.", "danger")
+        return redirect(url_for("admin.student_registry"))
+
+    if not file.filename.lower().endswith(".xlsx"):
+        flash("Only Excel (.xlsx) files are supported.", "danger")
+        return redirect(url_for("admin.student_registry"))
+
+    try:
+        wb = load_workbook(filename=BytesIO(file.read()), read_only=True, data_only=True)
+        ws = wb.active
+        if ws is None:
+            flash("The uploaded Excel workbook has no active worksheet.", "danger")
+            return redirect(url_for("admin.student_registry"))
+        all_rows = list(ws.iter_rows(values_only=True))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        flash("Could not read Excel file. Make sure it is a valid .xlsx workbook.", "danger")
+        return redirect(url_for("admin.student_registry"))
+
+    # Locate the header row (supports both raw sheets starting at row 1 and titled sheets like our template)
+    header_idx = None
+    col_map: dict[str, int] = {}
+    for idx, row in enumerate(all_rows[:10]):
+        normalized = [str(c or "").strip().lower() for c in row]
+        if any("roll" in c or "registration" in c for c in normalized) and any(
+            "name" in c for c in normalized
+        ):
+            header_idx = idx
+            for col_i, label in enumerate(normalized):
+                if "roll" in label or "registration" in label:
+                    col_map["roll_no"] = col_i
+                elif "name" in label:
+                    col_map["full_name"] = col_i
+                elif "email" in label:
+                    col_map["email"] = col_i
+                elif "dept" in label or "department" in label:
+                    col_map["department"] = col_i
+                elif "sem" in label:
+                    col_map["semester"] = col_i
+                elif "sec" in label:
+                    col_map["section"] = col_i
+                elif "session" in label:
+                    col_map["session"] = col_i
+            break
+
+    if header_idx is None or "roll_no" not in col_map or "full_name" not in col_map:
+        flash(
+            "Excel sheet must contain at least 'Roll No' (or 'Registration Number') and 'Full Name' columns. Download the sample template for reference.",
+            "danger",
+        )
+        return redirect(url_for("admin.student_registry"))
+
+    added = 0
+    skipped_duplicates = 0
+    linked_existing = 0
+    seen_rolls: set[str] = set()
+    seen_emails: set[str] = set()
+
+    def _cell(row_vals, key: str) -> str:
+        c_idx = col_map.get(key)
+        if c_idx is None or c_idx >= len(row_vals) or row_vals[c_idx] is None:
+            return ""
+        return str(row_vals[c_idx]).strip()
+
+    for row in all_rows[header_idx + 1 :]:
+        roll = _normalize_registry_roll(_cell(row, "roll_no"))
+        full_name = _cell(row, "full_name")
+        if not roll or not full_name:
+            continue
+
+        email = _cell(row, "email").lower() or None
+        if roll in seen_rolls or (email and email in seen_emails):
+            skipped_duplicates += 1
+            continue
+        seen_rolls.add(roll)
+        if email:
+            seen_emails.add(email)
+
+        reg_clauses = [StudentRegistry.roll_no.ilike(roll)]
+        if email:
+            reg_clauses.append(StudentRegistry.email.ilike(email))
+        existing_reg = StudentRegistry.query.filter(or_(*reg_clauses)).first()
+        if existing_reg is not None:
+            skipped_duplicates += 1
+            continue
+
+        # Check if student already has a User account -> mark immediately as registered
+        user_clauses = [User.student_roll_no.ilike(roll)]
+        if email:
+            user_clauses.append(User.email.ilike(email))
+        existing_user = User.query.filter(or_(*user_clauses)).first()
+
+        raw_sem = _cell(row, "semester")
+        sem_num = None
+        if raw_sem:
+            m = re.search(r"\d+", raw_sem)
+            if m:
+                sem_num = int(m.group(0))
+
+        entry = StudentRegistry(
+            roll_no=roll,
+            full_name=full_name[:120],
+            email=email[:150] if email else None,
+            department_code=(_cell(row, "department").upper()[:30] or None),
+            semester_number=sem_num,
+            section_name=(_cell(row, "section").upper()[:20] or None),
+            academic_session=(_cell(row, "session")[:32] or None),
+            is_registered=existing_user is not None,
+            registered_user_id=existing_user.id if existing_user else None,
+            registered_at=existing_user.created_at if existing_user else None,
+        )
+        db.session.add(entry)
+        added += 1
+        if existing_user is not None:
+            linked_existing += 1
+
+    if request.form.get("enable_enforcement") == "1" and added > 0:
+        campus = CampusSettings.get_current(current_app.config)
+        campus.require_student_registry = True
+
+    db.session.commit()
+    flash(
+        f"Excel import complete: {added} student(s) added ({linked_existing} already registered & linked), "
+        f"{skipped_duplicates} duplicate row(s) skipped.",
+        "success",
+    )
+    return redirect(url_for("admin.student_registry"))
+
+
+@admin_bp.route("/students/registry/toggle", methods=["POST"])
+@role_required("admin")
+def toggle_student_registry_enforcement():
+    campus = CampusSettings.get_current(current_app.config)
+    campus.require_student_registry = not bool(campus.require_student_registry)
+    db.session.commit()
+    state = "ENABLED (only students listed in the Admin Excel sheet can register)" if campus.require_student_registry else "DISABLED (open registration with duplicate blocking)"
+    flash(f"Strict Excel Student Registry enforcement is now {state}.", "info")
+    return redirect(url_for("admin.student_registry"))
+
+
+@admin_bp.route("/students/registry/<int:entry_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_student_registry_entry(entry_id: int):
+    entry = db.get_or_404(StudentRegistry, entry_id)
+    db.session.delete(entry)
+    db.session.commit()
+    flash(f"Removed '{entry.roll_no}' from the student Excel registry.", "info")
+    return redirect(url_for("admin.student_registry"))

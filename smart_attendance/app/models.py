@@ -1,6 +1,8 @@
 from typing import Any
 
+from flask import current_app, has_request_context, session
 from flask_login import UserMixin
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.extensions import db, login_manager
@@ -105,6 +107,7 @@ class User(BaseModel, UserMixin):
     )
     academic_session = db.Column(db.String(32), nullable=True, default="2022-2026")
     profile_completed = db.Column(db.Boolean, nullable=False, default=True)
+    email_verified = db.Column(db.Boolean, nullable=False, default=True)
     status = db.Column(db.String(20), nullable=False, default="active")  # active, inactive
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
@@ -176,12 +179,83 @@ class User(BaseModel, UserMixin):
         return f"<User {self.email} ({self.role})>"
 
 
+def store_auth_session_snapshot(user: User) -> None:
+    """
+    Persist a signed, non-secret identity snapshot in Flask's tamper-proof session cookie
+    so Vercel serverless container rotation with ephemeral SQLite never drops logged-in users.
+    """
+    if not has_request_context():
+        return
+    session.permanent = True
+    session["_auth_snapshot"] = {
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": user.role,
+        "student_roll_no": user.student_roll_no,
+        "department": user.department,
+        "department_id": user.department_id,
+        "semester_id": user.semester_id,
+        "section_id": user.section_id,
+        "academic_session": user.academic_session,
+        "profile_completed": bool(user.profile_completed),
+        "email_verified": bool(user.email_verified),
+        "status": user.status,
+    }
+
+
 @login_manager.user_loader
 def load_user(user_id: str):
     try:
-        return db.session.get(User, int(user_id))
+        user = db.session.get(User, int(user_id))
     except (TypeError, ValueError):
+        user = None
+
+    if user is not None:
+        return user
+
+    # Fallback for serverless container rotation (e.g. Vercel /tmp SQLite) using Flask's signed cookie
+    if not has_request_context():
         return None
+    snap = session.get("_auth_snapshot")
+    if not isinstance(snap, dict) or not snap.get("email"):
+        return None
+
+    email = str(snap["email"]).strip().lower()
+    existing = User.query.filter(User.email.ilike(email)).first()
+    if existing is not None:
+        session["_user_id"] = str(existing.id)
+        return existing
+
+    # Only auto-rehydrate when running on Vercel with ephemeral SQLite (not persistent DB / tests)
+    is_ephemeral_vercel = bool(current_app.config.get("IS_VERCEL")) and str(
+        current_app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    ).startswith("sqlite")
+    if not is_ephemeral_vercel:
+        return None
+
+    rehydrated = User(
+        full_name=str(snap.get("full_name") or email),
+        email=email,
+        password_hash=generate_password_hash(f"rehydrated-{email}"),
+        role=str(snap.get("role") or "student"),
+        student_roll_no=snap.get("student_roll_no"),
+        department=snap.get("department") or "Computer Science",
+        department_id=snap.get("department_id"),
+        semester_id=snap.get("semester_id"),
+        section_id=snap.get("section_id"),
+        academic_session=snap.get("academic_session"),
+        profile_completed=bool(snap.get("profile_completed", True)),
+        email_verified=bool(snap.get("email_verified", True)),
+        status=str(snap.get("status") or "active"),
+    )
+    try:
+        db.session.add(rehydrated)
+        db.session.commit()
+        session["_user_id"] = str(rehydrated.id)
+        return rehydrated
+    except SQLAlchemyError:
+        db.session.rollback()
+        return User.query.filter(User.email.ilike(email)).first()
 
 
 class Course(BaseModel):
@@ -477,6 +551,7 @@ class CampusSettings(BaseModel):
     geofence_enabled = db.Column(db.Boolean, nullable=False, default=True)
     face_verification_enabled = db.Column(db.Boolean, nullable=False, default=True)
     face_match_threshold = db.Column(db.Float, nullable=False, default=0.40)
+    require_student_registry = db.Column(db.Boolean, nullable=False, default=False)
     updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
     @property
@@ -594,3 +669,60 @@ class AttendanceAuditLog(BaseModel):
 
     def __repr__(self) -> str:
         return f"<AttendanceAuditLog {self.id} {self.event_type}:{self.rejection_category}>"
+
+
+class EmailVerificationCode(BaseModel):
+    """6-digit one-time email verification code for student registration."""
+
+    __tablename__ = "email_verification_codes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(150), nullable=False, index=True)
+    code_hash = db.Column(db.String(256), nullable=False)
+    purpose = db.Column(db.String(30), nullable=False, default="registration")
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    is_used = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    def set_code(self, code: str) -> None:
+        self.code_hash = generate_password_hash(code.strip())
+
+    def verify_code(self, code: str) -> bool:
+        return check_password_hash(self.code_hash, (code or "").strip())
+
+    @property
+    def is_expired(self) -> bool:
+        return utc_now() > self.expires_at
+
+    def __repr__(self) -> str:
+        return f"<EmailVerificationCode {self.email} used={self.is_used}>"
+
+
+class StudentRegistry(BaseModel):
+    """
+    Official Admin-uploaded Excel sheet of university students.
+    Prevents duplicate/multiple registrations per student and tracks who has registered.
+    """
+
+    __tablename__ = "student_registry"
+
+    id = db.Column(db.Integer, primary_key=True)
+    roll_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    full_name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(150), unique=True, nullable=True, index=True)
+    department_code = db.Column(db.String(30), nullable=True)
+    semester_number = db.Column(db.Integer, nullable=True)
+    section_name = db.Column(db.String(20), nullable=True)
+    academic_session = db.Column(db.String(32), nullable=True)
+    is_registered = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    registered_user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    uploaded_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    registered_at = db.Column(db.DateTime, nullable=True)
+
+    registered_user = db.relationship("User", foreign_keys=[registered_user_id])
+
+    def __repr__(self) -> str:
+        return f"<StudentRegistry {self.roll_no} registered={self.is_registered}>"

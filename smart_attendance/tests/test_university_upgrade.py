@@ -11,12 +11,15 @@
 - Admin attendance correction with audit log, low-attendance alerts, grouped analytics, Excel & PDF exports
 """
 
+import io
 import shutil
 import sys
 import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+
+from openpyxl import Workbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -35,6 +38,7 @@ from app.models import (
     Enrollment,
     Section,
     Semester,
+    StudentRegistry,
     User,
     utc_now,
 )
@@ -207,13 +211,29 @@ class UniversityUpgradeTestCase(unittest.TestCase):
         db.session.add(other_course)
         db.session.commit()
 
-        # Register a new CS / 7th Semester / Section A student
+        # Step 1: Send 6-digit email verification code for Bilal
+        otp_res = self.client.post(
+            "/send-verification-code",
+            json={
+                "email": "bilal.tariq@university.edu",
+                "full_name": "Bilal Tariq",
+                "student_roll_no": "CS-2022-099",
+            },
+        )
+        self.assertEqual(otp_res.status_code, 200)
+        otp_json = otp_res.get_json()
+        self.assertTrue(otp_json["success"])
+        dev_code = otp_json["dev_code"]
+        self.assertEqual(len(dev_code), 6)
+
+        # Register a new CS / 7th Semester / Section A student with verified email code
         res = self.client.post(
             "/register",
             data={
                 "full_name": "Bilal Tariq",
                 "student_roll_no": "CS-2022-099",
                 "email": "bilal.tariq@university.edu",
+                "verification_code": dev_code,
                 "academic_session": "2022-2026",
                 "department_id": str(cs_dept.id),
                 "semester_id": str(sem7.id),
@@ -602,6 +622,172 @@ class UniversityUpgradeTestCase(unittest.TestCase):
         a_pdf = self.client.get("/admin/reports/export/pdf")
         self.assertEqual(a_pdf.status_code, 200)
         self.assertTrue(a_pdf.data.startswith(b"%PDF"))
+
+    # ------------------------------------------------------------------
+    # 5. Password Visibility Toggles, Email OTP Flow, Admin Excel Registry
+    #    (Anti-Duplicate Registration) & Proxy/IP-Rotation Session Persistence
+    # ------------------------------------------------------------------
+    def test_password_visibility_email_otp_excel_registry_and_session_persistence(self):
+        # A) Password visibility toggle buttons present on login & register
+        login_html = self.client.get("/login").get_data(as_text=True)
+        self.assertIn("data-toggle-password", login_html)
+        reg_html = self.client.get("/register").get_data(as_text=True)
+        self.assertIn('data-toggle-password="#password"', reg_html)
+        self.assertIn('data-toggle-password="#confirm_password"', reg_html)
+
+        # B) Admin uploads an Excel (.xlsx) sheet of official university students
+        self._login("admin@university.edu", "Admin@123")
+
+        # Session stays logged in across modules even if proxy remote IP changes every click!
+        for idx, path in enumerate(
+            [
+                "/admin/dashboard",
+                "/admin/students",
+                "/admin/students/registry",
+                "/admin/teachers",
+                "/admin/courses",
+                "/admin/academics",
+                "/admin/classrooms",
+                "/admin/reports",
+                "/change-password",
+            ]
+        ):
+            resp = self.client.get(
+                path,
+                environ_base={"REMOTE_ADDR": f"10.0.0.{idx + 10}"},
+                headers={"X-Forwarded-For": f"198.51.100.{idx + 20}"},
+            )
+            self.assertEqual(resp.status_code, 200, f"Unexpected redirect/error on {path}")
+            self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
+
+        # Build an in-memory .xlsx file with 1 valid student + 1 duplicate row
+        wb = Workbook()
+        ws = wb.active
+        assert ws is not None
+        ws.append(["Roll No", "Full Name", "Email", "Department", "Semester", "Section", "Academic Session"])
+        ws.append(["CS-2022-501", "Hira Kamran", "hira.kamran@university.edu", "CS", 7, "A", "2022-2026"])
+        ws.append(["cs-2022-501", "Hira Duplicate", "hira.kamran@university.edu", "CS", 7, "A", "2022-2026"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+
+        upload_res = self.client.post(
+            "/admin/students/registry/upload",
+            data={
+                "excel_file": (buf, "official_students.xlsx"),
+                "enable_enforcement": "1",
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(upload_res.status_code, 200)
+        self.assertEqual(StudentRegistry.query.filter_by(roll_no="CS-2022-501").count(), 1)
+        self.assertTrue(CampusSettings.get_current(self.app.config).require_student_registry)
+
+        # Admin can download template & export registered students Excel sheet
+        tpl_res = self.client.get("/admin/students/registry/template")
+        self.assertEqual(tpl_res.status_code, 200)
+        self.assertTrue(tpl_res.data.startswith(b"PK"))
+
+        exp_res = self.client.get("/admin/students/export/excel")
+        self.assertEqual(exp_res.status_code, 200)
+        self.assertTrue(exp_res.data.startswith(b"PK"))
+
+        self._logout()
+
+        cs_dept = Department.query.filter_by(code="CS").first()
+        sem7 = Semester.query.filter_by(number=7).first()
+        sec_a = Section.query.filter_by(name="A").first()
+        assert cs_dept and sem7 and sec_a
+
+        # C) Unlisted student is blocked while strict Excel registry enforcement is ON
+        unlisted_res = self.client.post(
+            "/register",
+            data={
+                "full_name": "Unknown Person",
+                "student_roll_no": "CS-9999-999",
+                "email": "unknown.person@university.edu",
+                "academic_session": "2022-2026",
+                "department_id": str(cs_dept.id),
+                "semester_id": str(sem7.id),
+                "section_id": str(sec_a.id),
+                "password": "StrongPass@99",
+                "confirm_password": "StrongPass@99",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("not found in the official student Excel sheet", unlisted_res.get_data(as_text=True))
+        self.assertIsNone(User.query.filter_by(email="unknown.person@university.edu").first())
+
+        # D) Official student submits /register without code -> redirected to /verify-email
+        reg_res = self.client.post(
+            "/register",
+            data={
+                "full_name": "Hira Kamran",
+                "student_roll_no": "CS-2022-501",
+                "email": "hira.kamran@university.edu",
+                "academic_session": "2022-2026",
+                "department_id": str(cs_dept.id),
+                "semester_id": str(sem7.id),
+                "section_id": str(sec_a.id),
+                "password": "StrongPass@99",
+                "confirm_password": "StrongPass@99",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(reg_res.status_code, 200)
+        reg_text = reg_res.get_data(as_text=True)
+        self.assertIn("Enter Verification Code", reg_text)
+
+        hira = User.query.filter_by(email="hira.kamran@university.edu").first()
+        assert hira is not None
+        self.assertFalse(hira.email_verified)
+
+        # Wrong verification code fails
+        bad_verify = self.client.post(
+            "/verify-email",
+            data={"email": "hira.kamran@university.edu", "verification_code": "000000"},
+            follow_redirects=True,
+        )
+        self.assertIn("Incorrect verification code", bad_verify.get_data(as_text=True))
+
+        # Resend / read preview code from session and verify email!
+        with self.client.session_transaction() as sess:
+            code = sess.get("_dev_otp_preview")
+        self.assertIsNotNone(code)
+        good_verify = self.client.post(
+            "/verify-email",
+            data={"email": "hira.kamran@university.edu", "verification_code": code},
+            follow_redirects=True,
+        )
+        self.assertEqual(good_verify.status_code, 200)
+        db.session.refresh(hira)
+        self.assertTrue(hira.email_verified)
+
+        # Registry entry is now marked registered & locked
+        reg_entry = StudentRegistry.query.filter_by(roll_no="CS-2022-501").first()
+        assert reg_entry is not None
+        self.assertTrue(reg_entry.is_registered)
+
+        # E) Duplicate registration attempt for same student is BLOCKED!
+        self._logout()
+        dup_res = self.client.post(
+            "/register",
+            data={
+                "full_name": "Hira Kamran Again",
+                "student_roll_no": "cs-2022-501",
+                "email": "hira.second@university.edu",
+                "academic_session": "2022-2026",
+                "department_id": str(cs_dept.id),
+                "semester_id": str(sem7.id),
+                "section_id": str(sec_a.id),
+                "password": "StrongPass@99",
+                "confirm_password": "StrongPass@99",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("already registered", dup_res.get_data(as_text=True))
+        self.assertIsNone(User.query.filter_by(email="hira.second@university.edu").first())
 
 
 if __name__ == "__main__":

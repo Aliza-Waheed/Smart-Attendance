@@ -3,7 +3,7 @@
 
 {% block guest_content %}
 <div class="auth-page">
-    <div class="auth-card row g-0" style="max-width: 980px;">
+    <div class="auth-card row g-0" style="max-width: 1020px;">
         <!-- Left Brand Panel -->
         <div class="col-lg-4 auth-hero">
             <div>
@@ -16,15 +16,22 @@
                 </div>
                 <h2 class="h4 fw-bold mb-3">Student Registration</h2>
                 <p class="text-white-50 small mb-4">
-                    Complete your academic profile to view and enroll in subjects assigned to your
-                    department, semester, and section.
+                    Verify your university email and complete your academic profile to enroll in
+                    subjects assigned to your department, semester, and section.
                 </p>
 
                 <div class="auth-feature-item">
-                    <span class="auth-feature-icon"><i class="bi bi-mortarboard"></i></span>
+                    <span class="auth-feature-icon"><i class="bi bi-envelope-check"></i></span>
                     <div>
-                        <div class="fw-semibold small">Dynamic Academic Placement</div>
-                        <div class="text-white-50" style="font-size: 0.78rem;">Subjects automatically match your Department, Semester, and Section.</div>
+                        <div class="fw-semibold small">Email Code Verification</div>
+                        <div class="text-white-50" style="font-size: 0.78rem;">6-digit one-time verification code prevents fake accounts.</div>
+                    </div>
+                </div>
+                <div class="auth-feature-item">
+                    <span class="auth-feature-icon"><i class="bi bi-file-earmark-excel"></i></span>
+                    <div>
+                        <div class="fw-semibold small">One Account Per Student</div>
+                        <div class="text-white-50" style="font-size: 0.78rem;">Verified against the Admin student registry to block duplicate registrations.</div>
                     </div>
                 </div>
                 <div class="auth-feature-item mb-0">
@@ -46,8 +53,17 @@
         <div class="col-lg-8 p-4 p-md-5">
             <div class="mb-3">
                 <h3 class="fw-bold mb-1">Create your student account</h3>
-                <p class="text-muted small mb-0">All fields are required to activate your subject portal.</p>
+                <p class="text-muted small mb-0">
+                    Enter your official university details, verify your email with a 6-digit code, and set a strong password.
+                </p>
             </div>
+
+            {% if require_registry %}
+                <div class="alert alert-info py-2 px-3 small border-0 shadow-sm">
+                    <i class="bi bi-shield-lock-fill me-1"></i>
+                    <strong>Official Roster Check Active:</strong> Your Registration Number must appear in the Admin's uploaded student Excel sheet.
+                </div>
+            {% endif %}
 
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% if messages %}
@@ -68,16 +84,44 @@
                         <label for="student_roll_no" class="form-label fw-semibold small">Registration Number *</label>
                         <input type="text" class="form-control text-uppercase font-monospace" id="student_roll_no" name="student_roll_no" value="{{ form_data.student_roll_no }}" placeholder="e.g. CS-2022-045" required>
                     </div>
-                    <div class="col-md-6">
+
+                    <!-- Email + Send Verification Code -->
+                    <div class="col-md-7">
                         <label for="email" class="form-label fw-semibold small">University Email *</label>
-                        <input type="email" class="form-control" id="email" name="email" value="{{ form_data.email }}" placeholder="e.g. ali.raza@university.edu" required>
+                        <div class="input-group">
+                            <input type="email" class="form-control" id="email" name="email" value="{{ form_data.email }}" placeholder="e.g. ali.raza@university.edu" required>
+                            <button type="button" id="sendCodeBtn" class="btn btn-outline-primary fw-semibold">
+                                <i class="bi bi-send me-1"></i>Send Code
+                            </button>
+                        </div>
                     </div>
+                    <div class="col-md-5">
+                        <label for="verification_code" class="form-label fw-semibold small">Email Verification Code *</label>
+                        <div class="input-group">
+                            <input
+                                type="text"
+                                class="form-control font-monospace text-center fw-bold"
+                                id="verification_code"
+                                name="verification_code"
+                                value="{{ form_data.verification_code }}"
+                                placeholder="6-digit code"
+                                maxlength="6"
+                                inputmode="numeric"
+                            >
+                            <button type="button" id="verifyCodeBtn" class="btn btn-outline-success fw-semibold">
+                                Verify
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-12 mt-1">
+                        <div id="emailVerifyFeedback" class="small"></div>
+                    </div>
+
                     <div class="col-md-6">
                         <label for="academic_session" class="form-label fw-semibold small">Academic Session *</label>
                         <input type="text" class="form-control" id="academic_session" name="academic_session" value="{{ form_data.academic_session }}" placeholder="e.g. 2022-2026" required>
                     </div>
-
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label for="department_id" class="form-label fw-semibold small">Department *</label>
                         <select class="form-select" id="department_id" name="department_id" required>
                             <option value="">-- Select --</option>
@@ -86,7 +130,7 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label for="semester_id" class="form-label fw-semibold small">Current Semester *</label>
                         <select class="form-select" id="semester_id" name="semester_id" required>
                             <option value="">-- Select --</option>
@@ -95,7 +139,7 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label for="section_id" class="form-label fw-semibold small">Section *</label>
                         <select class="form-select" id="section_id" name="section_id" required>
                             <option value="">-- Select --</option>
@@ -107,11 +151,21 @@
 
                     <div class="col-md-6">
                         <label for="password" class="form-label fw-semibold small">Password *</label>
-                        <input type="password" class="form-control" id="password" name="password" placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol" required>
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="password" name="password" placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol" required>
+                            <button type="button" class="btn btn-outline-secondary" data-toggle-password="#password" aria-label="Show password" title="Show password">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
                     </div>
                     <div class="col-md-6">
                         <label for="confirm_password" class="form-label fw-semibold small">Confirm Password *</label>
-                        <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Re-enter password" required>
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Re-enter password" required>
+                            <button type="button" class="btn btn-outline-secondary" data-toggle-password="#confirm_password" aria-label="Show password" title="Show password">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -126,8 +180,108 @@
 
             <div class="mt-3 text-center small text-muted">
                 Already have an account? <a href="{{ url_for('auth.login') }}" class="fw-semibold text-decoration-none">Sign In</a>
+                &bull;
+                <a href="{{ url_for('auth.verify_email') }}" class="text-decoration-none">Have a verification code?</a>
             </div>
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const emailInput = document.getElementById("email");
+    const nameInput = document.getElementById("full_name");
+    const rollInput = document.getElementById("student_roll_no");
+    const codeInput = document.getElementById("verification_code");
+    const sendBtn = document.getElementById("sendCodeBtn");
+    const verifyBtn = document.getElementById("verifyCodeBtn");
+    const feedback = document.getElementById("emailVerifyFeedback");
+
+    function showFeedback(html, cls) {
+        if (!feedback) return;
+        feedback.innerHTML = `<div class="alert ${cls} py-2 px-3 small mb-0">${html}</div>`;
+    }
+
+    if (sendBtn) {
+        sendBtn.addEventListener("click", async () => {
+            const email = (emailInput?.value || "").trim();
+            if (!email) {
+                showFeedback("Please enter your university email address first.", "alert-warning");
+                emailInput?.focus();
+                return;
+            }
+            sendBtn.disabled = true;
+            const orig = sendBtn.innerHTML;
+            sendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+            try {
+                const res = await fetch("{{ url_for('auth.send_verification_code_api') }}", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": getCsrfToken(),
+                    },
+                    body: JSON.stringify({
+                        email,
+                        full_name: nameInput?.value || "",
+                        student_roll_no: rollInput?.value || "",
+                    }),
+                });
+                const data = await res.json();
+                if (data.success) {
+                    let msg = `<i class="bi bi-envelope-check-fill me-1"></i>${escapeHtml(data.message)}`;
+                    if (data.dev_code) {
+                        msg += `<div class="mt-1">Verification Code (SMTP not configured): <strong class="font-monospace fs-6">${escapeHtml(data.dev_code)}</strong></div>`;
+                    }
+                    showFeedback(msg, "alert-info");
+                    codeInput?.focus();
+                } else {
+                    showFeedback(`<i class="bi bi-exclamation-triangle-fill me-1"></i>${escapeHtml(data.message)}`, "alert-danger");
+                }
+            } catch (_) {
+                showFeedback("Network error while sending verification code. Please retry.", "alert-danger");
+            } finally {
+                sendBtn.disabled = false;
+                sendBtn.innerHTML = orig;
+            }
+        });
+    }
+
+    if (verifyBtn) {
+        verifyBtn.addEventListener("click", async () => {
+            const email = (emailInput?.value || "").trim();
+            const code = (codeInput?.value || "").trim();
+            if (!email || !code) {
+                showFeedback("Enter both your email and the 6-digit verification code.", "alert-warning");
+                return;
+            }
+            verifyBtn.disabled = true;
+            try {
+                const res = await fetch("{{ url_for('auth.verify_email_code_api') }}", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": getCsrfToken(),
+                    },
+                    body: JSON.stringify({ email, code }),
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showFeedback(`<i class="bi bi-patch-check-fill me-1"></i>${escapeHtml(data.message)} You can now submit registration.`, "alert-success");
+                    verifyBtn.classList.remove("btn-outline-success");
+                    verifyBtn.classList.add("btn-success");
+                    verifyBtn.innerHTML = '<i class="bi bi-check2"></i> Verified';
+                } else {
+                    showFeedback(`<i class="bi bi-x-circle-fill me-1"></i>${escapeHtml(data.message)}`, "alert-danger");
+                }
+            } catch (_) {
+                showFeedback("Network error while verifying code. Please retry.", "alert-danger");
+            } finally {
+                verifyBtn.disabled = false;
+            }
+        });
+    }
+});
+</script>
 {% endblock %}
